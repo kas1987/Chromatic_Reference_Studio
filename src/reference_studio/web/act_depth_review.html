@@ -1,0 +1,1039 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chromatic Reference Studio — Act-Depth Review</title>
+<style data-app-css>
+*,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:DM Sans,Segoe UI,system-ui,sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}
+:root {
+  color-scheme: dark;
+  --qr-bg: #111318;
+  --qr-surface: #181b22;
+  --qr-raised: #20242e;
+  --qr-hover: #262b38;
+  --qr-border: #2a3040;
+  --qr-ink: #eef1f8;
+  --qr-muted: #949db8;
+  --qr-subtle: #69738c;
+  --qr-accent: #38bdf8;
+  --bg-app: 17 19 24;
+  --surface: 24 27 34;
+  --surface-raised: 32 36 46;
+  --surface-overlay: 24 27 34;
+  --content: 238 241 248;
+  --content-muted: 148 157 184;
+  --content-subtle: 105 115 140;
+  --border: 42 48 64;
+  --border-strong: 58 66 88;
+  --accent: 56 189 248;
+  --right: 320px;
+  --dock: 148px;
+}
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--qr-bg);
+  color: var(--qr-ink);
+  font-family: "DM Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1.45;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .35; cursor: default; }
+input:not([type=checkbox]), select, textarea {
+  background: var(--qr-raised);
+  border: 1px solid var(--qr-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--qr-accent);
+  outline: none;
+}
+.studio-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  padding: 10px 12px 12px;
+  gap: 10px;
+  background: var(--qr-bg);
+}
+.qr-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: var(--qr-surface);
+  border: 1px solid var(--qr-border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.qr-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--qr-ink);
+  letter-spacing: -0.01em;
+}
+.qr-brand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--qr-accent);
+}
+.qr-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qr-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--qr-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.qr-nav-pill:hover {
+  background: var(--qr-raised);
+  border-color: var(--qr-border);
+  color: var(--qr-ink);
+}
+.qr-nav-pill.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--qr-accent);
+  color: var(--qr-accent);
+  font-weight: 600;
+}
+.qr-topbar-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--qr-border);
+  background: var(--qr-raised);
+  color: var(--qr-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+.qr-topbar-export:hover {
+  background: var(--qr-hover);
+  border-color: var(--qr-accent);
+}
+.qr-main-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  height: 100%;
+}
+#library[hidden], #modal[hidden], #tip[hidden], #workspace[hidden] { display: none; }
+[data-page=coverage] [data-nav=coverage], [data-page=tagger] [data-nav=tagger] {
+  background-color: rgb(var(--surface-raised));
+  color: rgb(var(--content));
+}
+.relative{position:relative}.sticky{position:sticky}.fixed{position:fixed}.absolute{position:absolute}.inset-0{inset:0}.bottom-0{bottom:0}.bottom-1{bottom:.25rem}.left-0{left:0}.left-1{left:.25rem}.left-\[-3px\]{left:-3px}.right-0{right:0}.right-1{right:.25rem}.right-2{right:.5rem}.top-0{top:0}.top-1{top:.25rem}.top-2{top:.5rem}.top-\[-3px\]{top:-3px}.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.z-\[4\]{z-index:4}.z-\[8\]{z-index:8}.m-0{margin:0}.mb-3{margin-bottom:.75rem}.ml-auto{margin-left:auto}.block{display:block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.inline-grid{display:inline-grid}.h-1\.5{height:.375rem}.h-3\.5{height:.875rem}.h-4{height:1rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-\[148px\]{height:148px}.h-\[72px\]{height:72px}.h-full{height:100%}.min-h-0{min-height:0}.min-h-\[42px\]{min-height:42px}.w-1\.5{width:.375rem}.w-3\.5{width:.875rem}.w-4{width:1rem}.w-56{width:14rem}.w-7{width:1.75rem}.w-8{width:2rem}.w-\[260px\]{width:260px}.w-\[min\(280px\2c 40vw\)\]{width:min(280px,40vw)}.w-\[min\(420px\2c calc\(100vw-32px\)\)\]{width:min(420px,calc(100vw - 32px))}.w-full{width:100%}.min-w-0{min-width:0}.min-w-7{min-width:1.75rem}.max-w-\[9rem\]{max-width:9rem}.flex-1{flex:1 1 0%}.flex-none{flex:none}.shrink-0{flex-shrink:0}.rotate-180{transform:rotate(180deg)}.cursor-ew-resize{cursor:ew-resize}.cursor-help{cursor:help}.cursor-ns-resize{cursor:ns-resize}.cursor-pointer{cursor:pointer}.cursor-text{cursor:text}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-cols-\[72px_minmax\(0\2c 1fr\)\]{grid-template-columns:72px minmax(0,1fr)}.grid-cols-\[96px_minmax\(0\2c 1fr\)\]{grid-template-columns:96px minmax(0,1fr)}.grid-cols-\[minmax\(0\2c 1fr\)_var\(--right\)\]{grid-template-columns:minmax(0,1fr) var(--right)}.grid-cols-\[repeat\(auto-fill\2c minmax\(168px\2c 1fr\)\)\]{grid-template-columns:repeat(auto-fill,minmax(168px,1fr))}.grid-rows-\[auto_minmax\(0\2c 1fr\)\]{grid-template-rows:auto minmax(0,1fr)}.grid-rows-\[auto_minmax\(0\2c 1fr\)_auto\]{grid-template-rows:auto minmax(0,1fr) auto}.grid-rows-\[minmax\(0\2c 1fr\)_var\(--dock\)\]{grid-template-rows:minmax(0,1fr) var(--dock)}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.place-items-center{place-items:center}.content-start{align-content:flex-start}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-0\.5{gap:.125rem}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-3\.5{gap:.875rem}.gap-x-2{column-gap:.5rem}.gap-y-1{row-gap:.25rem}.overflow-auto{overflow:auto}.overflow-hidden{overflow:hidden}.rounded{border-radius:.25rem}.rounded-2xl{border-radius:1rem}.rounded-\[10px\]{border-radius:10px}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:.5rem}.rounded-sm{border-radius:.125rem}.rounded-xl{border-radius:.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-\[\#f87171\]{border-color:rgb(248 113 113 / 1)}.border-border{border-color:rgb(var(--border) / 1)}.border-primary{border-color:rgb(var(--accent) / 1)}.border-transparent{border-color:transparent}.bg-\[\#0b0d14\]{background-color:#111318}.bg-\[\#14532d\]{background-color:#14532d}.bg-\[\#7f1d1d\]{background-color:#7f1d1d}.bg-app{background-color:rgb(var(--bg-app) / 1)}.bg-black\/60{background-color:rgba(0,0,0,.6)}.bg-black\/65{background-color:rgba(0,0,0,.65)}.bg-primary{background-color:rgb(var(--accent) / 1)}.bg-surface{background-color:rgb(var(--surface) / 1)}.bg-surface-overlay{background-color:rgb(var(--surface-overlay) / 1)}.bg-surface-overlay\/95{background-color:rgb(var(--surface-overlay) / .95)}.bg-surface-raised{background-color:rgb(var(--surface-raised) / 1)}.bg-transparent{background-color:transparent}.bg-gradient-to-b{background-image:linear-gradient(to bottom,var(--tw-gradient-stops))}.bg-gradient-to-br{background-image:linear-gradient(to bottom right,var(--tw-gradient-stops))}.from-\[\#4e5763\]{--tw-gradient-from:#4e5763;--tw-gradient-to:rgba(78,87,99,0);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.from-\[\#5ab0fb\]{--tw-gradient-from:#38bdf8;--tw-gradient-to:rgba(56,189,248,0);--tw-gradient-stops:var(--tw-gradient-from),var(--tw-gradient-to)}.to-\[\#3b82f6\]{--tw-gradient-to:#0ea5e9}.to-\[\#3e4650\]{--tw-gradient-to:#3e4650}.object-contain{object-fit:contain}.object-cover{object-fit:cover}.p-0{padding:0}.p-2{padding:.5rem}.p-2\.5{padding:.625rem}.p-4{padding:1rem}.px-0{padding-left:0;padding-right:0}.px-0\.5{padding-left:.125rem;padding-right:.125rem}.px-1{padding-left:.25rem;padding-right:.25rem}.px-1\.5{padding-left:.375rem;padding-right:.375rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.pb-2{padding-bottom:.5rem}.pb-6{padding-bottom:1.5rem}.pt-0\.5{padding-top:.125rem}.pt-2{padding-top:.5rem}.text-left{text-align:left}.font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace}.font-sans{font-family:"DM Sans","Segoe UI",system-ui,sans-serif}.text-4xl{font-size:2.25rem;line-height:2.5rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-\[13px\]{font-size:13px}.text-\[15px\]{font-size:15px}.text-base{font-size:1rem;line-height:1.5rem}.text-xs{font-size:.75rem;line-height:1rem}.font-semibold{font-weight:600}.font-medium{font-weight:500}.uppercase{text-transform:uppercase}.not-italic{font-style:normal}.tabular-nums{font-variant-numeric:tabular-nums}.leading-none{line-height:1}.leading-snug{line-height:1.375}.tracking-\[0\.14em\]{letter-spacing:.14em}.text-\[\#0d1936\]{color:#0d1936}.text-\[\#4ade80\]{color:#4ade80}.text-content{color:rgb(var(--content) / 1)}.text-content-muted{color:rgb(var(--content-muted) / 1)}.text-content-subtle{color:rgb(var(--content-subtle) / 1)}.text-primary{color:rgb(var(--accent) / 1)}.no-underline{text-decoration-line:none}.shadow-\[0_10px_30px_rgba\(0\2c 0\2c 0\2c 0\.4\)\]{box-shadow:0 10px 30px rgba(0,0,0,.4)}.hover\:-translate-y-0\.5:hover{transform:translateY(-0.125rem)}.hover\:border-primary\/50:hover{border-color:rgb(var(--accent) / .5)}.hover\:bg-surface-raised:hover{background-color:rgb(var(--surface-raised) / 1)}.hover\:text-content:hover{color:rgb(var(--content) / 1)}.hover\:shadow-\[0_10px_26px_rgba\(0\2c 0\2c 0\2c 0\.45\)\]:hover{box-shadow:0 10px 26px rgba(0,0,0,.45)}.data-\[collapsed\]\:w-14[data-collapsed]{width:3.5rem}.on\:border-primary.on{border-color:rgb(var(--accent) / 1)}.on\:bg-primary\/15.on{background-color:rgb(var(--accent) / .15)}.on\:bg-surface-raised.on{background-color:rgb(var(--surface-raised) / 1)}.on\:text-content.on{color:rgb(var(--content) / 1)}.on\:text-primary.on{color:rgb(var(--accent) / 1)}.on\:outline.on{outline-style:solid}.on\:outline-1.on{outline-width:1px}.on\:outline-primary.on{outline-color:rgb(var(--accent) / 1)}.on\:before\:absolute.on:before{content:"";position:absolute}.on\:before\:bottom-1\.5.on:before{content:"";bottom:.375rem}.on\:before\:left-0.on:before{content:"";left:0}.on\:before\:top-1\.5.on:before{content:"";top:.375rem}.on\:before\:w-0\.5.on:before{content:"";width:.125rem}.on\:before\:rounded-sm.on:before{content:"";border-radius:.125rem}.on\:before\:bg-primary.on:before{content:"";background-color:rgb(var(--accent) / 1)}.blocked\:cursor-default.blocked{cursor:default}.blocked\:opacity-30.blocked{opacity:.3}.blocked\:blur-\[1px\].blocked{filter:blur(1px)}[data-collapsed] .folded\:hidden{display:none}[data-collapsed] .folded\:justify-center{justify-content:center}[data-collapsed] .folded\:px-0{padding-left:0;padding-right:0}.right-shut .right-shut\:hidden{display:none}.right-shut .right-shut\:w-9{width:2.25rem}.dock-shut .dock-shut\:hidden{display:none}.\[\&_svg\]\:block svg{display:block}.\[\&_svg\]\:h-3\.5 svg{height:.875rem}.\[\&_svg\]\:w-3\.5 svg{width:.875rem}
+</style>
+</head>
+<body data-theme="dark" data-page="act-depth" class="bg-app font-sans text-content">
+<div class="studio-shell">
+  <header class="qr-topbar" aria-label="Studio navigation">
+    <div class="qr-brand">
+      <span class="qr-brand-dot" aria-hidden="true"></span>
+      <span>Chromatic Reference Studio</span>
+    </div>
+    <nav class="qr-nav" aria-label="Primary views">
+      <a class="qr-nav-pill" href="/">Depth Tagger</a>
+      <a class="qr-nav-pill is-active" href="/act-depth" aria-current="page">Act-Depth Review</a>
+    </nav>
+    <a id="topbar-export" class="qr-topbar-export" href="/api/act-depth/export" target="_blank" rel="noopener">Export JSON</a>
+  </header>
+
+  <div class="qr-main-grid">
+    <!-- app-shell:start -->
+    <aside id="sidebar" class="z-10 grid h-full w-56 grid-rows-[auto_minmax(0,1fr)_auto] rounded-2xl border border-border bg-surface-overlay p-2 data-[collapsed]:w-14">
+      <div class="flex items-center justify-between gap-1 px-0.5 pb-2 pt-0.5 folded:justify-center">
+        <span class="grid h-8 w-8 place-items-center text-primary folded:hidden" title="Reference Library">
+          <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5h4v9H2zM10 3.5h4v9h-4z"/></svg>
+        </span>
+        <button type="button" id="min-left" class="grid h-7 w-7 place-items-center rounded-lg text-content-muted hover:bg-surface-raised" aria-label="Fold the menu" title="Fold the menu">
+          <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 3 L5 8 L10 13"/></svg>
+        </button>
+      </div>
+      <nav class="grid content-start gap-0.5" aria-label="Main navigation">
+        <a class="relative flex w-full items-center gap-2.5 rounded-lg bg-transparent px-2.5 py-2 text-left text-xs font-medium text-content-muted no-underline hover:bg-surface-raised hover:text-content on:bg-surface-raised on:text-content on:before:absolute on:before:bottom-1.5 on:before:left-0 on:before:top-1.5 on:before:w-0.5 on:before:rounded-sm on:before:bg-primary folded:justify-center folded:px-0 on" id="nav-library" data-nav="library" href="/act-depth" title="Albums" aria-label="Albums"><svg class="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.5"/><rect x="9" y="2" width="5" height="5" rx="0.5"/><rect x="2" y="9" width="5" height="5" rx="0.5"/><rect x="9" y="9" width="5" height="5" rx="0.5"/></svg><span class="folded:hidden">Albums</span></a>
+        <a class="relative flex w-full items-center gap-2.5 rounded-lg bg-transparent px-2.5 py-2 text-left text-xs font-medium text-content-muted no-underline hover:bg-surface-raised hover:text-content on:bg-surface-raised on:text-content on:before:absolute on:before:bottom-1.5 on:before:left-0 on:before:top-1.5 on:before:w-0.5 on:before:rounded-sm on:before:bg-primary folded:justify-center folded:px-0" id="nav-review" data-nav="review" href="/act-depth" title="Review" aria-label="Review"><svg class="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2"/></svg><span class="folded:hidden">Review</span></a>
+        <a class="relative flex w-full items-center gap-2.5 rounded-lg bg-transparent px-2.5 py-2 text-left text-xs font-medium text-content-muted no-underline hover:bg-surface-raised hover:text-content folded:justify-center folded:px-0" id="nav-tagger" data-nav="tagger" href="/" title="Depth Tagger" aria-label="Depth Tagger"><svg class="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg><span class="folded:hidden">Depth Tagger</span></a>
+        <a class="relative flex w-full items-center gap-2.5 rounded-lg bg-transparent px-2.5 py-2 text-left text-xs font-medium text-content-muted no-underline hover:bg-surface-raised hover:text-content folded:justify-center folded:px-0" id="nav-coverage" data-nav="coverage" href="/coverage" title="Coverage" aria-label="Coverage"><svg class="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 8 L8 2.5 A5.5 5.5 0 0 1 13.2 10 Z"/></svg><span class="folded:hidden">Coverage</span></a>
+      </nav>
+      <div class="grid gap-1.5 border-t border-border pt-2 folded:hidden">
+        <span class="font-mono text-[11px] uppercase tracking-[0.14em] text-content-subtle">Status</span>
+        <span class="m-0 text-xs text-content-muted" id="lane-note"></span>
+      </div>
+    </aside>
+    <!-- app-shell:end -->
+
+    <div class="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3">
+      <div class="sticky top-0 z-30 flex min-h-[42px] flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-overlay/95 px-2.5 py-1 shadow-[0_10px_30px_rgba(0,0,0,0.4)]">
+        <h1 id="page-title" class="m-0 text-[15px] font-semibold">Albums</h1>
+        <span id="album-count" class="text-content-muted tabular-nums"></span>
+        <input id="album-search" class="ml-auto h-7 w-[min(280px,40vw)] cursor-text rounded-lg border border-border bg-app px-2 text-xs" type="search" placeholder="Find an album…" />
+        <span id="count" class="tabular-nums text-content-muted"></span>
+      </div>
+      <section id="library" class="grid min-h-0 content-start gap-3.5 overflow-auto pb-6">
+        <div id="albums"></div>
+      </section>
+      <section id="workspace" class="h-full min-h-0" hidden>
+        <div class="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_var(--right)] gap-2">
+          <section id="center" class="grid min-h-0 min-w-0 grid-rows-[minmax(0,1fr)_var(--dock)] gap-2">
+            <div class="grid h-full min-h-0 min-w-0 grid-cols-[96px_minmax(0,1fr)] overflow-hidden rounded-xl border border-border bg-surface-overlay">
+              <div id="thumbs" class="flex min-h-0 flex-col gap-1.5 overflow-auto border-r border-border p-2"></div>
+              <section id="stage" class="h-full min-h-0 min-w-0 overflow-auto p-2"></section>
+            </div>
+            <div id="dock" class="relative grid min-h-0 grid-rows-[auto_minmax(0,1fr)] rounded-xl border border-border bg-surface-overlay">
+              <div class="grip absolute left-0 right-0 top-[-3px] z-[4] h-1.5 cursor-ns-resize bg-transparent" data-resize="dock"></div>
+              <div class="flex flex-wrap items-center gap-1 px-2 py-1">
+                <label class="flex items-center gap-1 text-content-muted dock-shut:hidden" title="Act">
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3.5h5.5L13 8l-5 5-4.5-4.5z"/><circle cx="6.2" cy="6.2" r="0.8" fill="currentColor" stroke="none"/></svg>
+                  <select id="act" class="h-7 cursor-pointer rounded-lg border border-border bg-surface-raised px-2 text-xs text-content" aria-label="Act"><option value="">all</option></select>
+                </label>
+                <label class="flex items-center gap-1 text-content-muted dock-shut:hidden" title="Flag">
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5v11M4 3.5h8l-2 2.5 2 2.5H4"/></svg>
+                  <select id="flag" class="h-7 max-w-[9rem] cursor-pointer rounded-lg border border-border bg-surface-raised px-2 text-xs text-content" aria-label="Flag">
+                    <option value="">all</option>
+                    <option>missing_depth</option>
+                    <option>depth_outlier_flat</option>
+                    <option>depth_outlier_busy</option>
+                    <option>outline_outlier_sparse</option>
+                    <option>outline_outlier_noisy</option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-1 text-content-muted dock-shut:hidden" title="Work">
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h8"/></svg>
+                  <select id="work-lane" class="h-7 cursor-pointer rounded-lg border border-border bg-surface-raised px-2 text-xs text-content" aria-label="Work">
+                    <option value="all">Act and depth</option>
+                    <option value="act">Act only</option>
+                    <option value="depth">Depth only</option>
+                  </select>
+                </label>
+                <label class="flex items-center gap-1 text-content-muted dock-shut:hidden" title="Show">
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.6"/></svg>
+                  <select id="review-filter" class="h-7 cursor-pointer rounded-lg border border-border bg-surface-raised px-2 text-xs text-content" aria-label="Show">
+                    <option value="all">All</option>
+                    <option value="needs">Needs review</option>
+                    <option value="ready">Saved and ready</option>
+                  </select>
+                </label>
+                <button type="button" id="min-dock" class="ml-auto grid h-7 w-7 place-items-center rounded-lg text-content-muted hover:bg-surface-raised" aria-label="Minimize review bar" title="Minimize review bar">
+                  <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 6 L8 11 L13 6"/></svg>
+                </button>
+              </div>
+              <div id="dock-body" class="grid content-start gap-2 overflow-auto px-3 pb-2 dock-shut:hidden"></div>
+            </div>
+          </section>
+          <aside id="drawer" class="relative grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] rounded-xl border border-border bg-surface-overlay right-shut:w-9">
+            <div class="grip absolute bottom-0 left-[-3px] top-0 z-[4] w-1.5 cursor-ew-resize bg-transparent" data-resize="right"></div>
+            <div class="flex items-center gap-1 px-1.5 py-1">
+              <div id="review-tools" class="flex min-w-0 flex-1 flex-wrap items-center gap-1 right-shut:hidden"></div>
+              <button type="button" id="min-right" class="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-content-muted hover:bg-surface-raised" aria-label="Minimize inspector" title="Minimize inspector">
+                <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 3 L11 8 L6 13"/></svg>
+              </button>
+            </div>
+            <div id="drawer-body" class="grid min-h-0 content-start gap-2.5 overflow-auto p-2.5 right-shut:hidden"></div>
+          </aside>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="tip" class="fixed z-[8] hidden w-[260px] rounded-lg border border-primary bg-[#111318] p-2" hidden></div>
+<div id="modal" class="fixed inset-0 z-20 grid place-items-center bg-black/60" hidden>
+  <div class="grid w-[min(420px,calc(100vw-32px))] gap-3 rounded-xl border border-border bg-surface-overlay p-4" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title" class="m-0 text-base font-semibold">Clear this album?</h2>
+    <p id="modal-copy" class="m-0 leading-snug"></p>
+    <div class="flex gap-2">
+      <button type="button" id="modal-cancel" class="inline-flex h-7 items-center rounded-lg border border-border bg-surface-raised px-2.5">Cancel</button>
+      <button type="button" class="inline-flex h-7 items-center rounded-lg border border-[#f87171] bg-[#7f1d1d] px-2.5" id="modal-confirm">Clear album</button>
+    </div>
+  </div>
+</div>
+<script>
+const ACTS = ["body_only","solo","oral","hands_and_feet","one_site_penetration","multi_insertion","fluid_result"];
+const PILL_GROUPS = [
+  ["act", "Act", "corrected_act_group", ACTS.map(a => ({value: a, label: a}))],
+  ["insertion_site", "Insertion site", "insertion_site", [
+    {value: "vaginal", label: "vaginal"},
+    {value: "anal", label: "anal"},
+  ]],
+  ["cast_scale", "Cast scale", "cast_scale", [
+    {value: "couple", label: "couple 2"},
+    {value: "small", label: "small 3–4"},
+    {value: "gang", label: "gang 5–9"},
+    {value: "crowd", label: "crowd 10+"},
+  ]],
+  ["insertion_depth", "Insertion depth", "insertion_depth", [
+    {value: "1", label: "1 out"},
+    {value: "2", label: "2 tip"},
+    {value: "3", label: "3 half"},
+    {value: "4", label: "4 full"},
+    {value: "5", label: "5 hilt"},
+  ]],
+  ["fluid", "Fluid presence", "fluid_presence", [
+    {value: "none", label: "none"},
+    {value: "visible", label: "visible"},
+    {value: "subject", label: "subject"},
+  ]],
+  ["fluid_sources", "Fluid sources", "fluid_sources", [
+    {value: "single", label: "single"},
+    {value: "multi", label: "multi"},
+    {value: "extreme", label: "extreme"},
+  ]],
+  ["fluid_amount", "Fluid amount", "fluid_amount", [
+    {value: "normal", label: "normal"},
+    {value: "excess", label: "excess"},
+  ]],
+  ["disposition", "Plate", "disposition", [
+    {value: "reject", label: "Reject"},
+    {value: "archive", label: "Archive"},
+  ]],
+];
+const TIPS = {
+  act: "The Human Act for this plate. When it is set, it is the Training Act. The Machine Act on the album stays evidence and is not trained.",
+  body_only: "Likeness or a nude pose, no act. The pipeline keeps identity clean and does not treat this as an action plate.",
+  solo: "Her own hand on her own body. The active hand is the action.",
+  oral: "Mouth on a penis, a vulva, or an anus. A hand on a shaft is hands_and_feet, not this.",
+  hands_and_feet: "A hand or a foot doing the stimulation, including a titjob frame. Use this when the hand or foot is the act.",
+  one_site_penetration: "One insertion, and the pose is the use case. Vaginal or anal, one site.",
+  multi_insertion: "Two or three insertions visible at once. A DP frame is this, even when the album title is about the fluid ending.",
+  fluid_result: "The fluid outcome is the picture, not the stroke. Use only when the landing is the subject of the frame.",
+  insertion_site: "Vaginal or anal, and only when the act is one site. Leave it empty when you cannot see which. There is no other.",
+  vaginal: "The one visible insertion is vaginal.",
+  anal: "The one visible insertion is anal.",
+  cast_scale: "How many people are in the act. This does not count insertions. A DP with three people is multi_insertion plus small.",
+  couple: "Two people.",
+  small: "Three or four people.",
+  gang: "Five to nine people.",
+  crowd: "Ten or more. A bukkake or endurance scene is usually crowd plus a fluid volume, and the act is whatever the frame shows.",
+  insertion_depth: "How far the deepest insertion is visible. Levels 1–5, only for oral, one site, or multi insertion. Empty is not a level. One number covers a DP frame.",
+  "1": "All the way out.",
+  "2": "Tip / start of insertion.",
+  "3": "Head in, about 1/4 to 1/2 depth.",
+  "4": "3/4 to full insertion.",
+  "5": "Full insertion, hilt maxed.",
+  fluid: "Fluid Presence sits beside the act. Empty is not none. subject and fluid_result are the same claim.",
+  none: "No fluid in the frame. An explicit answer, not an empty pill. Allowed with every act except fluid_result.",
+  visible: "Fluid is in the frame and the act is still the route. A DP frame that also shows fluid stays multi_insertion.",
+  subject: "The fluid is why the frame exists. Only valid together with fluid_result.",
+  fluid_sources: "How many sources the fluid comes from. Set this with an amount, and only when fluid is visible or the subject.",
+  single: "One source.",
+  multi: "More than one source, short of a crowd.",
+  extreme: "A crowd of sources. With normal, this is a gang or a smaller bukkake and can keep its own baseline. With excess, it stays off the default fluid baseline.",
+  fluid_amount: "Normal or excess. The line is your eye until a measured cutoff exists. Extreme plus excess is the endurance or heavy bukkake band.",
+  normal: "The amount you would still use to teach the ordinary fluid baseline for that source count.",
+  excess: "More than that baseline. Extreme plus excess stays out of the default fluid-dynamics set.",
+  disposition: "Rejected and Archived plates are the whole label. The file stays put. They are not Locked Plates.",
+  reject: "Do not train this plate and do not promote it. The act, fluid, and depth on this card are dropped.",
+  archive: "Take the plate out of the active review queue. The file stays put. The act, fluid, and depth on this card are dropped.",
+};
+const drafts = new Map();
+const state = {
+  shoot: "", index: 0, plates: [], albums: [], view: "single", open: {},
+  layout: { left: 280, right: 320, dock: 148, leftOpen: true, rightOpen: true, dockOpen: true },
+  reviewFilter: "all",
+  lane: "all",
+  screen: "library",
+  query: ""
+};
+const LANE_FIELDS = {
+  act: new Set(["act", "insertion_site", "cast_scale", "fluid", "fluid_sources", "fluid_amount"]),
+  depth: new Set(["insertion_depth"])
+};
+const DEPTH_ACTS = new Set(["oral", "one_site_penetration", "multi_insertion"]);
+function clearField(draft, field) {
+  if (draft[field] == null || draft[field] === "") return false;
+  draft[field] = null;
+  return true;
+}
+function alignDraft(draft) {
+  let changed = false;
+  const clear = (field) => { if (clearField(draft, field)) changed = true; };
+  if (draft.disposition) {
+    ["corrected_act_group", "insertion_site", "cast_scale", "insertion_depth", "fluid_presence", "fluid_sources", "fluid_amount"].forEach(clear);
+    return changed;
+  }
+  if (!draft.corrected_act_group) {
+    ["insertion_site", "cast_scale", "insertion_depth", "fluid_presence", "fluid_sources", "fluid_amount"].forEach(clear);
+    return changed;
+  }
+  if (draft.corrected_act_group !== "one_site_penetration") clear("insertion_site");
+  if (!DEPTH_ACTS.has(draft.corrected_act_group)) clear("insertion_depth");
+  if (draft.corrected_act_group === "fluid_result") {
+    if (draft.fluid_presence !== "subject") clear("fluid_presence");
+  } else if (draft.fluid_presence === "subject") {
+    clear("fluid_presence");
+  }
+  if (draft.fluid_presence !== "visible" && draft.fluid_presence !== "subject") {
+    clear("fluid_sources");
+    clear("fluid_amount");
+  }
+  return changed;
+}
+function pillBlocked(field, value, draft) {
+  if (draft.disposition) return field !== "disposition";
+  const act = draft.corrected_act_group || "";
+  const fluid = draft.fluid_presence || "";
+  if (!act && field !== "corrected_act_group" && field !== "disposition") return true;
+  if (field === "corrected_act_group") {
+    if (value === "fluid_result" && fluid && fluid !== "subject") return true;
+    if (value !== "fluid_result" && fluid === "subject") return true;
+    return false;
+  }
+  if (field === "insertion_site") return act !== "one_site_penetration";
+  if (field === "insertion_depth") return !DEPTH_ACTS.has(act);
+  if (field === "cast_scale") return false;
+  if (field === "fluid_presence") {
+    if (value === "subject") return act !== "fluid_result";
+    if (value === "none" || value === "visible") return act === "fluid_result";
+    return false;
+  }
+  if (field === "fluid_sources" || field === "fluid_amount") return fluid !== "visible" && fluid !== "subject";
+  return false;
+}
+function pairingGap(draft) {
+  if (draft.disposition || !draft.corrected_act_group) return "";
+  if (draft.corrected_act_group === "fluid_result" && draft.fluid_presence !== "subject") return "fluid_result needs subject";
+  if (!draft.fluid_sources !== !draft.fluid_amount) return "Fluid volume needs a source and an amount";
+  return "";
+}
+const actSel = document.getElementById("act");
+for (const a of ACTS) {
+  const o = document.createElement("option");
+  o.value = a; o.textContent = a; actSel.appendChild(o);
+}
+function fold(id, title, body, startOpen) {
+  if (!(id in state.open)) state.open[id] = startOpen;
+  return `<details class="border-b border-border" data-group="${esc(id)}" ${state.open[id] ? "open" : ""}><summary class="cursor-pointer py-1.5 text-xs text-content-muted">${title}</summary><div class="grid gap-2 pb-2">${body}</div></details>`;
+}
+function bindFolds(root) {
+  root.querySelectorAll("details[data-group]").forEach(el => {
+    el.ontoggle = () => { state.open[el.dataset.group] = el.open; };
+  });
+}
+function media(rel) {
+  if (!rel) return "";
+  return "/api/act-depth/image?rel=" + encodeURIComponent(rel);
+}
+function esc(text) {
+  return String(text ?? "").replace(/[&<>"']/g, ch => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[ch]));
+}
+function metric(block, key) {
+  const entry = block && block[key];
+  if (!entry) return "abstained";
+  if (entry.value == null) return entry.confidence || "abstained";
+  return entry.value + " (" + entry.confidence + ")";
+}
+function seedDraft(plate) {
+  const existing = drafts.get(plate.record_id);
+  if (existing) return existing;
+  const human = plate.human || {};
+  const draft = {
+    corrected_act_group: human.corrected_act_group || null,
+    insertion_depth: human.insertion_depth == null ? null : String(human.insertion_depth),
+    insertion_site: human.insertion_site || null,
+    cast_scale: human.cast_scale || null,
+    fluid_presence: human.fluid_presence || null,
+    fluid_sources: human.fluid_sources || null,
+    fluid_amount: human.fluid_amount || null,
+    disposition: human.disposition || null,
+    corrected_tags: (human.corrected_tags || []).join(", "),
+    depth_verdict: human.depth_verdict || "",
+    outline_verdict: human.outline_verdict || "",
+    notes: human.notes || "",
+    dirty: false,
+  };
+  drafts.set(plate.record_id, draft);
+  if (alignDraft(draft)) draft.dirty = true;
+  return draft;
+}
+function dirtyInView() {
+  return state.plates.filter(p => (drafts.get(p.record_id) || {}).dirty);
+}
+function extraTags(draft) {
+  return String(draft.corrected_tags || "").split(",").map(s => s.trim()).filter(Boolean);
+}
+function resolvedTags(source, extras) {
+  if (!source) return extras || [];
+  if (source.disposition) return [source.disposition, ...(extras || [])];
+  const tags = [];
+  if (source.corrected_act_group) tags.push(source.corrected_act_group);
+  if (source.insertion_site) tags.push(source.insertion_site);
+  if (source.cast_scale) tags.push("cast_" + source.cast_scale);
+  if (source.insertion_depth) tags.push("depth_" + source.insertion_depth);
+  if (source.fluid_presence) tags.push("fluid_" + source.fluid_presence);
+  if (source.fluid_sources) tags.push("sources_" + source.fluid_sources);
+  if (source.fluid_amount) tags.push("amount_" + source.fluid_amount);
+  return tags.concat(extras || []);
+}
+function trainingText(plate, draft) {
+  const source = draft.dirty ? draft : (plate.human || draft);
+  const tags = resolvedTags(source, extraTags(draft.dirty ? draft : { corrected_tags: ((plate.human || {}).corrected_tags || []).join(", ") }));
+  const mark = draft.dirty ? "unsaved" : (plate.human ? "saved" : "no training act");
+  return (tags.length ? tags.join(" · ") : "no pills yet") + " · " + mark;
+}
+function cardFromDraft(plate, draft) {
+  return {
+    record_id: plate.record_id,
+    corrected_act_group: draft.corrected_act_group,
+    insertion_site: draft.insertion_site,
+    cast_scale: draft.cast_scale,
+    insertion_depth: draft.insertion_depth,
+    fluid_presence: draft.fluid_presence,
+    fluid_sources: draft.fluid_sources,
+    fluid_amount: draft.fluid_amount,
+    disposition: draft.disposition,
+    corrected_tags: String(draft.corrected_tags || "").split(",").map(s => s.trim()).filter(Boolean),
+    depth_verdict: draft.depth_verdict || null,
+    outline_verdict: draft.outline_verdict || null,
+    notes: draft.notes
+  };
+}
+function humanFromSaved(saved) {
+  if (!saved) return null;
+  const tags = saved.corrected_tags || [];
+  const filled = saved.corrected_act_group || saved.disposition || saved.fluid_presence || saved.insertion_depth || saved.insertion_site || saved.cast_scale || saved.fluid_sources || saved.fluid_amount || tags.length || saved.notes;
+  if (!filled) return null;
+  return {
+    corrected_act_group: saved.corrected_act_group || null,
+    insertion_depth: saved.insertion_depth,
+    insertion_site: saved.insertion_site || null,
+    cast_scale: saved.cast_scale || null,
+    fluid_presence: saved.fluid_presence || null,
+    fluid_sources: saved.fluid_sources || null,
+    fluid_amount: saved.fluid_amount || null,
+    disposition: saved.disposition || null,
+    corrected_tags: tags,
+    depth_verdict: saved.depth_verdict || "",
+    outline_verdict: saved.outline_verdict || "",
+    notes: saved.notes || ""
+  };
+}
+function applySaved(plate, saved) {
+  plate.human = humanFromSaved(saved);
+  plate.training_act = plate.human && !plate.human.disposition ? plate.human.corrected_act_group : null;
+  drafts.delete(plate.record_id);
+}
+function showScreen(screen) {
+  state.screen = screen;
+  document.getElementById("library").hidden = screen !== "library";
+  document.getElementById("workspace").hidden = screen !== "review";
+  document.getElementById("nav-library").classList.toggle("on", screen === "library");
+  document.getElementById("nav-review").classList.toggle("on", screen === "review");
+  document.getElementById("page-title").textContent = screen === "library" ? "Albums" : (state.shoot || "Review");
+  document.getElementById("album-search").hidden = screen !== "library";
+  document.getElementById("album-count").hidden = screen !== "library";
+  document.querySelectorAll(".review-only").forEach(el => { el.hidden = screen !== "review"; });
+}
+function applyLayout() {
+  const box = state.layout;
+  const side = document.getElementById("sidebar");
+  if (box.leftOpen) side.removeAttribute("data-collapsed");
+  else side.setAttribute("data-collapsed", "");
+  document.documentElement.style.setProperty("--right", (box.rightOpen ? box.right : 36) + "px");
+  document.documentElement.style.setProperty("--dock", (box.dockOpen ? box.dock : 40) + "px");
+  document.body.classList.toggle("right-shut", !box.rightOpen);
+  document.body.classList.toggle("dock-shut", !box.dockOpen);
+  document.getElementById("min-left").classList.toggle("rotate-180", !box.leftOpen);
+  document.getElementById("min-right").classList.toggle("rotate-180", !box.rightOpen);
+  document.getElementById("min-dock").classList.toggle("rotate-180", !box.dockOpen);
+}
+function bindChrome() {
+  document.getElementById("min-left").onclick = () => { state.layout.leftOpen = !state.layout.leftOpen; applyLayout(); };
+  document.getElementById("nav-library").onclick = (ev) => { ev.preventDefault(); showScreen("library"); };
+  document.getElementById("nav-review").onclick = (ev) => { ev.preventDefault(); if (state.shoot) showScreen("review"); };
+  document.getElementById("album-search").oninput = (ev) => { state.query = ev.target.value; paintAlbums(); };
+  document.getElementById("min-right").onclick = () => { state.layout.rightOpen = !state.layout.rightOpen; applyLayout(); };
+  document.getElementById("min-dock").onclick = () => { state.layout.dockOpen = !state.layout.dockOpen; applyLayout(); };
+  const laneSel = document.getElementById("work-lane");
+  laneSel.value = state.lane;
+  laneSel.onchange = () => {
+    state.lane = laneSel.value;
+    sessionStorage.setItem("review-lane", state.lane);
+    focusLane();
+    paintThumbs();
+    render();
+  };
+  document.getElementById("review-filter").onchange = (ev) => { state.reviewFilter = ev.target.value; focusLane(); paintThumbs(); render(); };
+  document.querySelectorAll(".grip").forEach(grip => {
+    grip.onpointerdown = (ev) => {
+      ev.preventDefault();
+      const which = grip.dataset.resize;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const start = { ...state.layout };
+      const move = (e) => {
+        if (which === "left") state.layout.left = Math.max(200, Math.min(560, start.left + e.clientX - startX));
+        if (which === "right") state.layout.right = Math.max(240, Math.min(640, start.right + startX - e.clientX));
+        if (which === "dock") state.layout.dock = Math.max(88, Math.min(420, start.dock + startY - e.clientY));
+        applyLayout();
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    };
+  });
+  applyLayout();
+  showScreen(state.screen);
+}
+function savedCard(plate) {
+  const draft = drafts.get(plate.record_id);
+  if (draft && draft.dirty) return draft;
+  return plate.human || {};
+}
+function depthApplies(card) {
+  return !card.disposition && DEPTH_ACTS.has(card.corrected_act_group || "");
+}
+function plateStatus(plate) {
+  const draft = drafts.get(plate.record_id);
+  if (draft && draft.dirty) return "unsaved";
+  const card = plate.human || {};
+  if (state.lane === "depth" && !depthApplies(card)) return "skip";
+  if (!plate.human || card.disposition) return plate.human && card.disposition ? "closed" : "open";
+  if (!plate.training_act) return "open";
+  if (state.lane !== "act" && depthApplies(card) && !card.insertion_depth) return "open";
+  return "ready";
+}
+function showInFilter(plate) {
+  const status = plateStatus(plate);
+  if (status === "skip") return false;
+  if (state.reviewFilter === "needs") return status === "open" || status === "unsaved";
+  if (state.reviewFilter === "ready") return status === "ready";
+  return true;
+}
+function visibleIndexes() {
+  return state.plates.map((plate, index) => showInFilter(plate) ? index : -1).filter(index => index >= 0);
+}
+function focusLane() {
+  if (showInFilter(state.plates[state.index] || {})) return;
+  const visible = visibleIndexes();
+  if (visible.length) state.index = visible[0];
+}
+function laneNote() {
+  const cards = state.plates.map(savedCard);
+  const depthWork = cards.filter(depthApplies);
+  const depthOpen = depthWork.filter(card => !card.insertion_depth).length;
+  const skipped = state.plates.length - depthWork.length;
+  if (state.lane === "act") return "Depth already saved on a plate stays put. This pass only asks for the act, site, cast, and fluid.";
+  if (state.lane === "depth") return `${depthOpen} still need a depth. ${skipped} are skipped because the saved act has no insertion.`;
+  return "A check here means the act is saved, and depth is saved when that act has an insertion. Act only ignores a missing depth.";
+}
+function paintThumbs() {
+  const host = document.getElementById("thumbs");
+  if (!host) return;
+  const note = document.getElementById("lane-note");
+  if (note) note.textContent = state.shoot ? laneNote() : "";
+  const key = state.lane + ":" + state.reviewFilter + ":" + state.shoot + ":" + state.plates.map(plate => plate.record_id + plateStatus(plate)).join("|");
+  if (host.dataset.key !== key) {
+    host.dataset.key = key;
+    host.innerHTML = "";
+    const visible = state.plates.map((plate, i) => ({plate, i})).filter(item => showInFilter(item.plate));
+    if (!visible.length) {
+      host.innerHTML = `<p class="text-xs text-content-muted">Nothing in this filter.</p>`;
+    }
+    visible.forEach(({plate, i}) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "thumb relative flex-none overflow-hidden rounded-lg border border-border bg-surface p-0 on:outline on:outline-1 on:outline-primary";
+      const rel = (plate.paths || {}).raw_rel || "";
+      const done = plateStatus(plate) === "ready" || plateStatus(plate) === "closed";
+      btn.innerHTML = `<img class="block h-[72px] w-full object-cover bg-[#0b0d14]" alt="" src="${media(rel)}"><span class="absolute bottom-1 left-1 rounded bg-black/65 px-1 text-[10px]">${i + 1}</span>${done ? `<i class="absolute right-1 top-1 inline-grid h-4 w-4 place-items-center rounded-full bg-[#14532d] text-[11px] not-italic leading-none text-[#4ade80]">✓</i>` : ""}`;
+      btn.onclick = () => { rememberPlate(); state.index = i; render(); };
+      host.appendChild(btn);
+    });
+  }
+  [...host.querySelectorAll(".thumb")].forEach(btn => {
+    const n = Number(btn.querySelector("span").textContent) - 1;
+    btn.classList.toggle("on", n === state.index);
+    if (n === state.index) btn.scrollIntoView({ block: "nearest" });
+  });
+}
+function albumLabeled(album) {
+  return Object.values(album.corrected_act_mix || {}).reduce((sum, n) => sum + n, 0);
+}
+function paintAlbums() {
+  const host = document.getElementById("albums");
+  const query = state.query.trim().toLowerCase();
+  const rows = state.albums.filter(album => !query || String(album.shoot_key).toLowerCase().includes(query));
+  const ready = rows.filter(album => album.plate_count > 0 && albumLabeled(album) === album.plate_count);
+  const open = rows.filter(album => !ready.includes(album));
+  host.innerHTML = "";
+  const section = (title, list) => {
+    if (!list.length) return;
+    const heading = document.createElement("h2");
+    heading.className = "m-0 text-[11px] uppercase tracking-[0.14em] text-content-subtle";
+    heading.textContent = title + " (" + list.length + ")";
+    host.appendChild(heading);
+    const grid = document.createElement("div");
+    grid.className = "grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-2.5";
+    list.forEach(album => {
+      const labeled = albumLabeled(album);
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "relative grid gap-2 rounded-[10px] border border-border bg-surface p-2 text-left text-content hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-[0_10px_26px_rgba(0,0,0,0.45)] on:border-primary" + (state.shoot === album.shoot_key ? " on" : "");
+      const letter = String(album.shoot_key || "?").replace(/^[^a-z0-9]+/i, "").slice(0, 1).toUpperCase() || "A";
+      el.innerHTML = `${labeled === album.plate_count && album.plate_count ? `<i class="absolute right-2 top-2 inline-grid h-4 w-4 place-items-center rounded-full bg-[#14532d] text-[11px] not-italic leading-none text-[#4ade80]">✓</i>` : ""}<span class="grid h-[148px] place-items-center rounded-lg bg-gradient-to-b from-[#4e5763] to-[#3e4650] text-4xl font-semibold">${esc(letter)}</span><span><b class="block text-[13px]">${esc(album.shoot_key)}</b><span class="text-xs text-content-muted">${album.plate_count} plates · ${labeled} labeled</span></span>`;
+      el.onclick = () => {
+        state.shoot = album.shoot_key;
+        state.index = 0;
+        showScreen("review");
+        loadPlates();
+        paintAlbums();
+      };
+      grid.appendChild(el);
+    });
+    host.appendChild(grid);
+  };
+  section("Needs review", open);
+  section("Labeled", ready);
+  const count = document.getElementById("album-count");
+  if (count) count.textContent = rows.length ? String(rows.length) : "";
+}
+async function loadAlbums() {
+  const data = await (await fetch("/api/act-depth/albums")).json();
+  state.albums = data.albums || [];
+  paintAlbums();
+}
+const ICON = {
+  view: `<svg viewBox="0 0 16 16"><path d="M2 3h5v4H2zM9 3h5v4H9zM2 9h12v4H2z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`,
+  prev: `<svg viewBox="0 0 16 16"><path d="M10 3 L5 8 L10 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  next: `<svg viewBox="0 0 16 16"><path d="M6 3 L11 8 L6 13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  clear: `<svg viewBox="0 0 16 16"><path d="M4 4 L12 12 M12 4 L4 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  plate: `<svg viewBox="0 0 16 16"><path d="M3 8 L7 12 L13 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  album: `<svg viewBox="0 0 16 16"><path d="M3 2 h8 l2 2 v10 H3 z M3 6 h10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>`
+};
+const saveChain = new Map();
+function renderStage() {
+  const host = document.getElementById("stage");
+  const dock = document.getElementById("dock-body");
+  const plate = state.plates[state.index];
+  if (!plate) {
+    host.innerHTML = `<p class="text-content-muted">Pick an album. Arrow keys move through it. Save writes the whole album.</p>`;
+    dock.innerHTML = "";
+    const tools = document.getElementById("review-tools");
+    if (tools) tools.innerHTML = "";
+    document.getElementById("count").textContent = state.shoot ? "0 plates" : "no album";
+    return;
+  }
+  const paths = plate.paths || {};
+  const draft = seedDraft(plate);
+  const source = draft.dirty ? draft : (plate.human || draft);
+  const extras = extraTags(draft.dirty ? draft : { corrected_tags: ((plate.human || {}).corrected_tags || []).join(", ") });
+  const tags = resolvedTags(source, extras);
+  const gap = pairingGap(draft);
+  const pending = dirtyInView().length;
+  const single = state.view !== "trio";
+  const savedMark = draft.dirty ? "unsaved" : (plate.human ? "saved" : "open");
+  document.getElementById("count").textContent = `${state.index + 1} / ${state.plates.length} · ${pending} unsaved`;
+  const frame = "grid min-h-0 grid-rows-[auto_minmax(0,1fr)]";
+  const frameImg = "h-full w-full rounded-[10px] border border-border bg-[#0b0d14] object-contain";
+  const frameCap = "text-xs text-content-muted";
+  host.innerHTML = `
+    <div class="grid h-full min-h-0 gap-2 ${single ? "grid-cols-1" : "grid-cols-3"}">
+      <div class="${frame}"><span class="${frameCap}">Plate</span><img class="${frameImg}" alt="plate" src="${media(paths.raw_rel)}" /></div>
+      ${single ? "" : `<div class="${frame}"><span class="${frameCap}">Depth</span><img class="${frameImg}" alt="depth" src="${media(paths.depth_rel)}" /></div>
+      <div class="${frame}"><span class="${frameCap}">Outline</span><img class="${frameImg}" alt="outline" src="${media(paths.outline_rel)}" /></div>`}
+    </div>`;
+  dock.innerHTML = `<div class="flex flex-wrap items-center gap-1">${plateStatus(plate) === "ready" || plateStatus(plate) === "closed" ? `<i class="inline-grid h-4 w-4 place-items-center rounded-full bg-[#14532d] text-[11px] not-italic leading-none text-[#4ade80]">✓</i>` : ""}${tags.length ? tags.map(tag => `<span class="rounded-full border border-primary px-2 py-0.5 text-[11px] text-primary">${esc(tag)}</span>`).join("") : `<span class="text-content-muted">No resolved tags until an act is set.</span>`}<span class="text-content-muted">${esc(savedMark)}${gap ? " · " + esc(gap) : ""}</span></div>`;
+  const tools = document.getElementById("review-tools");
+  const plateReady = !gap && (draft.corrected_act_group || draft.disposition || plate.human);
+  const albumReady = dirtyInView().some(item => !pairingGap(drafts.get(item.record_id)));
+  const tool = "inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-raised px-2.5 text-content [&_svg]:block [&_svg]:h-3.5 [&_svg]:w-3.5";
+  tools.innerHTML = `
+    <button type="button" class="${tool}" id="view-toggle" title="${single ? "Show depth and outline" : "Plate only"}">${ICON.view}</button>
+    <button type="button" class="${tool}" id="prev" title="Previous plate">${ICON.prev}</button>
+    <button type="button" class="${tool}" id="next" title="Next plate">${ICON.next}</button>
+    <button type="button" class="${tool}" id="clear" title="Clear plate">${ICON.clear}</button>
+    <button type="button" class="${tool}" id="save-plate" title="Update plate" ${plateReady ? "" : "disabled"}>${ICON.plate}</button>
+    <button type="button" class="${tool} border-transparent bg-gradient-to-br from-[#5ab0fb] to-[#3b82f6] font-semibold text-[#0d1936]" id="save" title="Update album" ${albumReady ? "" : "disabled"}>${ICON.album}</button>`;
+  document.getElementById("view-toggle").onclick = () => { state.view = state.view === "trio" ? "single" : "trio"; render(); };
+  document.getElementById("prev").onclick = () => move(-1);
+  document.getElementById("next").onclick = () => move(1);
+  document.getElementById("save").onclick = saveAlbum;
+  document.getElementById("save-plate").onclick = () => enqueueSave(plate);
+  document.getElementById("clear").onclick = clearPlate;
+}
+function renderDrawer() {
+  const host = document.getElementById("drawer-body");
+  const plate = state.plates[state.index];
+  if (!plate) {
+    host.innerHTML = `<p class="text-content-muted">Tags stay on this side until you save the album.</p>`;
+    return;
+  }
+  const draft = seedDraft(plate);
+  const album = state.albums.find(item => item.shoot_key === state.shoot) || {};
+  const machineMix = Object.entries(album.act_mix || {}).map(([act, n]) => `${n} ${act}`).join(", ") || album.primary_act_group || "unset";
+  const trainedMix = Object.entries(album.corrected_act_mix || {}).map(([act, n]) => `${n} ${act}`).join(", ") || "none labeled";
+  const reviewed = state.plates.length > 0 && state.plates.every(item => item.human);
+  const flagText = reviewed ? "none" : ([...new Set(album.flags || [])].join(", ") || "none");
+  const pillRow = (name, label, field, options) => {
+    const buttons = options.map(opt => {
+      const blocked = pillBlocked(field, opt.value, draft);
+      const on = !blocked && String(draft[field] ?? "") === String(opt.value) ? " on" : "";
+      const tip = TIPS[opt.value] || TIPS[name] || "";
+      return `<button type="button" class="pill inline-flex h-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface-raised px-2.5 text-xs text-content on:border-primary on:bg-primary/15 on:text-primary blocked:cursor-default blocked:opacity-30 blocked:blur-[1px]${on}${blocked ? " blocked" : ""}" data-field="${field}" data-value="${opt.value}" data-tip="${esc(tip)}" ${blocked ? 'aria-disabled="true"' : ""}>${opt.label}</button>`;
+    }).join("");
+    return `<div class="grid gap-1"><span class="cursor-help text-xs text-content-muted" data-tip="${esc(TIPS[name] || "")}">${label}</span><div class="flex flex-wrap gap-1">${buttons}</div></div>`;
+  };
+  const labelBody = PILL_GROUPS.filter(group => group[0] !== "disposition" && (state.lane === "all" || LANE_FIELDS[state.lane].has(group[0]))).map(group => pillRow(...group)).join("");
+  const laneLabel = state.lane === "depth" ? "Depth" : state.lane === "act" ? "Act" : "Label";
+  const kept = state.lane === "depth"
+    ? resolvedTags(draft, []).filter(tag => !String(tag).startsWith("depth_"))
+    : [];
+  const keptLine = state.lane === "depth" ? `<p class="text-content-muted">${kept.length ? "Saved " + esc(kept.join(" · ")) : "No saved act on this plate."}</p>` : "";
+  const disposition = PILL_GROUPS.find(group => group[0] === "disposition");
+  host.innerHTML = `
+    ${fold("label", laneLabel, keptLine + labelBody, true)}
+    ${fold("depth_map", "Depth map", `<label>Verdict<select id="depth_verdict">${["","good","flat","inverted","misaligned","abstain"].map(v => `<option value="${v}" ${draft.depth_verdict===v?"selected":""}>${v||"unset"}</option>`).join("")}</select></label>`, false)}
+    ${fold("outline_map", "Outline", `<label>Verdict<select id="outline_verdict">${["","good","noisy","missing_body","abstain"].map(v => `<option value="${v}" ${draft.outline_verdict===v?"selected":""}>${v||"unset"}</option>`).join("")}</select></label>`, false)}
+    ${fold("notes", "Notes", `${pillRow(...disposition)}<label>Extra tags<input id="tags" value="${esc(draft.corrected_tags || "")}" /></label><label>Notes<textarea id="notes" rows="3">${esc(draft.notes || "")}</textarea></label>`, false)}
+    ${fold("album", "Album", `<dl class="m-0 grid grid-cols-[72px_minmax(0,1fr)] gap-x-2 gap-y-1">
+        <dt class="text-content-muted">Shoot</dt><dd class="m-0">${esc(state.shoot)}</dd>
+        <dt class="text-content-muted">Machine</dt><dd class="m-0">${esc(machineMix)}${(album.act_mix && Object.keys(album.act_mix).length === 1) ? " · blanket stamp" : ""}</dd>
+        <dt class="text-content-muted">Training</dt><dd class="m-0">${esc(trainedMix)}</dd>
+        <dt class="text-content-muted">Plates</dt><dd class="m-0">${album.plate_count || state.plates.length} · depth missing ${album.missing_depth_pct ?? 0}%</dd>
+        <dt class="text-content-muted">Flags</dt><dd class="m-0">${esc(flagText)}</dd>
+        <dt class="text-content-muted">Gallery</dt><dd class="m-0">${esc((album.tags || []).join(", ") || "none")}</dd>
+      </dl>
+      <p class="text-content-muted">${reviewed ? "Every plate in this album has a human label. Saving does not promote it or start a VLM pass." : "A finished label is saved here. Promotion to an Anchor Plate is a separate step."}</p>
+      <button type="button" class="inline-flex h-7 items-center rounded-lg border border-[#f87171] bg-[#7f1d1d] px-2.5" id="clear-album">Clear album</button>`, true)}`;
+  bindFolds(host);
+  host.querySelectorAll(".pill").forEach(btn => {
+    btn.onclick = () => {
+      if (btn.classList.contains("blocked")) return;
+      const field = btn.dataset.field;
+      const was = String(draft[field] ?? "") === btn.dataset.value;
+      draft[field] = was ? null : btn.dataset.value;
+      alignDraft(draft);
+      draft.dirty = true;
+      if (!pairingGap(draft)) enqueueSave(plate);
+      render();
+    };
+  });
+  const bind = (id, field, empty) => {
+    const el = document.getElementById(id);
+    el.oninput = () => {
+      const value = el.value;
+      draft[field] = value === empty ? "" : value;
+      draft.dirty = true;
+      document.getElementById("count").textContent = `${state.index + 1} / ${state.plates.length} · ${dirtyInView().length} unsaved`;
+    };
+    el.onblur = () => enqueueSave(plate);
+  };
+  bind("tags", "corrected_tags", "");
+  bind("notes", "notes", "");
+  document.getElementById("depth_verdict").onchange = (ev) => {
+    draft.depth_verdict = ev.target.value === "unset" ? "" : ev.target.value;
+    draft.dirty = true;
+    enqueueSave(plate);
+  };
+  document.getElementById("outline_verdict").onchange = (ev) => {
+    draft.outline_verdict = ev.target.value === "unset" ? "" : ev.target.value;
+    draft.dirty = true;
+    enqueueSave(plate);
+  };
+  document.getElementById("clear-album").onclick = openClearAlbum;
+  const tip = document.getElementById("tip");
+  host.querySelectorAll("[data-tip]").forEach(el => {
+    el.onmouseenter = () => {
+      tip.textContent = el.dataset.tip || "";
+      const box = el.getBoundingClientRect();
+      tip.hidden = false;
+      const left = Math.max(8, Math.min(box.left, window.innerWidth - 276));
+      const top = box.bottom + 6 + tip.offsetHeight > window.innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6;
+      tip.style.left = left + "px";
+      tip.style.top = Math.max(8, top) + "px";
+    };
+    el.onmouseleave = () => { tip.hidden = true; };
+  });
+}
+function render() {
+  renderStage();
+  renderDrawer();
+  paintThumbs();
+}
+function rememberPlate() {
+  const plate = state.plates[state.index];
+  if (plate) enqueueSave(plate);
+}
+function move(delta) {
+  const visible = visibleIndexes();
+  if (!visible.length) return;
+  rememberPlate();
+  const pos = visible.indexOf(state.index);
+  const next = pos < 0 ? visible[0] : visible[Math.max(0, Math.min(visible.length - 1, pos + delta))];
+  state.index = next;
+  render();
+}
+async function postCards(corrections) {
+  const res = await fetch(corrections.length === 1 ? "/api/act-depth/correction" : "/api/act-depth/corrections", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(corrections.length === 1 ? corrections[0] : {corrections})
+  });
+  if (!res.ok) {
+    alert(await res.text());
+    return null;
+  }
+  const data = await res.json();
+  return corrections.length === 1 ? [data.saved] : (data.saved || []);
+}
+function cardStamp(plate, draft) {
+  return JSON.stringify(cardFromDraft(plate, draft));
+}
+function canSave(plate, draft) {
+  if (pairingGap(draft)) return false;
+  if (draft.corrected_act_group || draft.disposition) return true;
+  return !!plate.human;
+}
+function enqueueSave(plate) {
+  if (!plate) return Promise.resolve();
+  const id = plate.record_id;
+  const prev = saveChain.get(id) || Promise.resolve();
+  const job = prev.catch(() => {}).then(() => writePlate(plate));
+  const settled = job.catch(() => {});
+  saveChain.set(id, settled);
+  return job;
+}
+async function writePlate(plate) {
+  const draft = drafts.get(plate.record_id);
+  if (!draft || !draft.dirty || !canSave(plate, draft)) return;
+  const stamp = cardStamp(plate, draft);
+  const saved = await postCards([cardFromDraft(plate, draft)]);
+  if (!saved) return;
+  const current = drafts.get(plate.record_id);
+  if (current && current.dirty && cardStamp(plate, current) !== stamp) {
+    plate.human = humanFromSaved(saved[0]);
+    plate.training_act = plate.human && !plate.human.disposition ? plate.human.corrected_act_group : null;
+    return writePlate(plate);
+  }
+  applySaved(plate, saved[0]);
+  await loadAlbums();
+  if (state.screen === "review") render();
+}
+async function savePlate() {
+  return enqueueSave(state.plates[state.index]);
+}
+async function clearPlate() {
+  const plate = state.plates[state.index];
+  if (!plate) return;
+  const draft = seedDraft(plate);
+  ["corrected_act_group", "insertion_site", "cast_scale", "insertion_depth", "fluid_presence", "fluid_sources", "fluid_amount", "disposition"].forEach(field => { draft[field] = null; });
+  draft.corrected_tags = "";
+  draft.depth_verdict = "";
+  draft.outline_verdict = "";
+  draft.notes = "";
+  draft.dirty = true;
+  if (plate.human) {
+    await enqueueSave(plate);
+    return;
+  }
+  draft.dirty = false;
+  render();
+}
+function openClearAlbum() {
+  if (!state.shoot) return;
+  const labeled = state.plates.filter(plate => plate.human).length;
+  document.getElementById("modal-copy").textContent = `This removes the saved Training Act on ${labeled} labeled plate${labeled === 1 ? "" : "s"} in ${state.shoot}. The image files stay. This screen cannot undo it.`;
+  document.getElementById("modal").hidden = false;
+}
+async function confirmClearAlbum() {
+  document.getElementById("modal").hidden = true;
+  if (!state.shoot) return;
+  await Promise.all([...saveChain.values()]);
+  const data = await (await fetch("/api/act-depth/plates?shoot=" + encodeURIComponent(state.shoot) + "&offset=0&limit=500")).json();
+  const targets = (data.plates || []).filter(plate => plate.human);
+  if (!targets.length) return;
+  const saved = await postCards(targets.map(plate => ({
+    record_id: plate.record_id,
+    corrected_act_group: null,
+    insertion_site: null,
+    cast_scale: null,
+    insertion_depth: null,
+    fluid_presence: null,
+    fluid_sources: null,
+    fluid_amount: null,
+    disposition: null,
+    corrected_tags: [],
+    depth_verdict: null,
+    outline_verdict: null,
+    notes: null
+  })));
+  if (!saved) return;
+  targets.forEach(plate => drafts.delete(plate.record_id));
+  await loadAlbums();
+  await loadPlates();
+}
+async function saveAlbum() {
+  const pending = state.plates.filter(plate => {
+    const draft = drafts.get(plate.record_id);
+    return draft && draft.dirty && canSave(plate, draft);
+  });
+  await Promise.all(pending.map(plate => enqueueSave(plate)));
+}
+async function loadPlates() {
+  if (!state.shoot) {
+    state.plates = [];
+    render();
+    return;
+  }
+  const q = new URLSearchParams({
+    act: actSel.value,
+    shoot: state.shoot,
+    flag: document.getElementById("flag").value,
+    offset: "0",
+    limit: "500"
+  });
+  const data = await (await fetch("/api/act-depth/plates?" + q)).json();
+  state.plates = data.plates || [];
+  if (state.index >= state.plates.length) state.index = 0;
+  state.plates.forEach(seedDraft);
+  focusLane();
+  render();
+}
+const storedLane = sessionStorage.getItem("review-lane");
+if (storedLane === "act" || storedLane === "depth" || storedLane === "all") state.lane = storedLane;
+document.getElementById("act").onchange = () => { state.index = 0; loadPlates(); };
+document.getElementById("flag").onchange = () => { state.index = 0; loadPlates(); };
+document.addEventListener("keydown", (ev) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(ev.target.tagName);
+  if (ev.key === "ArrowRight" || ev.key === "ArrowDown") { ev.preventDefault(); move(1); }
+  else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") { ev.preventDefault(); move(-1); }
+  else if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") { ev.preventDefault(); saveAlbum(); }
+  else if (!typing && ev.key === "Enter") { ev.preventDefault(); saveAlbum(); }
+});
+document.getElementById("modal-cancel").onclick = () => { document.getElementById("modal").hidden = true; };
+document.getElementById("modal-confirm").onclick = confirmClearAlbum;
+document.getElementById("modal").onclick = (ev) => { if (ev.target.id === "modal") ev.currentTarget.hidden = true; };
+bindChrome();
+loadAlbums();
+render();
+</script>
+</body>
+</html>
