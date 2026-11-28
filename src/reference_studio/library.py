@@ -1,0 +1,1049 @@
+"""Deep read/write module for the Reference Library curation lifecycle (`ADR-0001`)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .acts import CANONICAL_ACTS
+from .path_guard import validate_relative_path
+
+_DEPTH_TAG_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS plate_depth_tags (
+    plate_id TEXT PRIMARY KEY,
+    source_table TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    plate_file TEXT NOT NULL,
+    act_group TEXT,
+    act_site TEXT,
+    depth_level INTEGER CHECK (depth_level IS NULL OR depth_level BETWEEN 1 AND 5),
+    camera_angle TEXT,
+    quality_tier TEXT,
+    notes TEXT,
+    annotations_json TEXT,
+    insertion_mask_file TEXT,
+    shaft_mask_file TEXT,
+    fluid_mask_file TEXT,
+    avoid_mask_file TEXT,
+    review_status TEXT NOT NULL DEFAULT 'draft',
+    locked_export_file TEXT,
+    confirmed_secondary_acts_json TEXT DEFAULT '[]',
+    fluid_presence TEXT,
+    disposition TEXT,
+    corrected_tags_json TEXT DEFAULT '[]',
+    depth_verdict TEXT,
+    outline_verdict TEXT,
+    written_by TEXT NOT NULL DEFAULT 'human_tagger',
+    source_evidence TEXT NOT NULL DEFAULT '',
+    confidence_tier TEXT NOT NULL DEFAULT 'verified_cpu',
+    supersedes_id TEXT,
+    updated_at TEXT NOT NULL
+);
+"""
+
+_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("shaft_mask_file", "TEXT DEFAULT ''"),
+    ("review_status", "TEXT NOT NULL DEFAULT 'draft'"),
+    ("locked_export_file", "TEXT DEFAULT ''"),
+    ("confirmed_secondary_acts_json", "TEXT DEFAULT '[]'"),
+    ("fluid_presence", "TEXT DEFAULT ''"),
+    ("disposition", "TEXT DEFAULT ''"),
+    ("corrected_tags_json", "TEXT DEFAULT '[]'"),
+    ("depth_verdict", "TEXT DEFAULT ''"),
+    ("outline_verdict", "TEXT DEFAULT ''"),
+    ("written_by", "TEXT NOT NULL DEFAULT 'human_tagger'"),
+    ("source_evidence", "TEXT NOT NULL DEFAULT ''"),
+    ("confidence_tier", "TEXT NOT NULL DEFAULT 'verified_cpu'"),
+    ("supersedes_id", "TEXT"),
+    ("insertion_site", "TEXT"),
+    ("cast_scale", "TEXT"),
+    ("fluid_sources", "TEXT"),
+    ("fluid_amount", "TEXT"),
+)
+
+_CANONICAL_ACTS = CANONICAL_ACTS
+_DEPTH_ACTS = frozenset({"oral", "one_site_penetration", "multi_insertion"})
+_FLUID_PRESENCE = frozenset({"none", "visible", "subject"})
+_DISPOSITIONS = frozenset({"reject", "archive"})
+_INSERTION_SITES = frozenset({"vaginal", "anal"})
+_CAST_SCALES = frozenset({"couple", "small", "gang", "crowd"})
+_FLUID_SOURCES = frozenset({"single", "multi", "extreme"})
+_FLUID_AMOUNTS = frozenset({"normal", "excess"})
+
+_AUDIT_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("dhash_hex", "TEXT DEFAULT ''"),
+    ("near_dup_of", "TEXT DEFAULT ''"),
+    ("laplacian_var", "REAL"),
+    ("cpu_triage_flag", "TEXT DEFAULT 'keep'"),
+)
+
+
+def default_ref_lib_root() -> Path:
+    """Resolve `REFERENCE_LIBRARY_ROOT` or `D:/.000_AI_Studio_Lib/media/reference-library`."""
+    env_root = os.environ.get("REFERENCE_LIBRARY_ROOT", "").strip()
+    if env_root:
+        return Path(env_root).expanduser().resolve()
+    anchor = Path(__file__).resolve().anchor or "D:\\"
+    return (Path(anchor) / ".000_AI_Studio_Lib" / "media" / "reference-library").resolve()
+
+
+def default_shoots_db() -> Path:
+    """Resolve `D:/.000_AI/.80_DBs/pipeline/reference_shoots.db` from drive anchor."""
+    anchor = Path(__file__).resolve().anchor or "D:\\"
+    return (Path(anchor) / ".000_AI" / ".80_DBs" / "pipeline" / "reference_shoots.db").resolve()
+
+
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        (name,),
+    ).fetchone()
+    return row is not None
+
+
+def _review_card_is_clear(*values: Any) -> bool:
+    return all(value is None for value in values)
+
+
+def _training_act(human: dict[str, Any] | None) -> str | None:
+    if not human or human.get("disposition"):
+        return None
+    act = human.get("corrected_act_group")
+    return str(act) if act else None
+
+
+def _primary_act(mix: dict[str, int]) -> str | None:
+    if not mix:
+        return None
+    return max(
+        mix,
+        key=lambda act: (
+            mix[act],
+            -_CANONICAL_ACTS.index(act) if act in _CANONICAL_ACTS else 0,
+        ),
+    )
+
+
+def _load_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    rows: list[dict[str, Any]] = []
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            parsed = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            rows.append(parsed)
+    return rows
+
+
+class ReferenceLibrary:
+    """Single deep module owning read/write operations on `reference_library.db`."""
+
+    def __init__(
+        self,
+        ref_lib_root: Path | None = None,
+        db_path: Path | None = None,
+    ) -> None:
+        self.ref_lib_root = (
+            Path(ref_lib_root).resolve() if ref_lib_root is not None else default_ref_lib_root()
+        )
+        self.db_path = (
+            Path(db_path).resolve()
+            if db_path is not None
+            else (self.ref_lib_root / "reference_library.db").resolve()
+        )
+        self._legacy_imported = False
+
+    @property
+    def review_dir(self) -> Path:
+        return self.ref_lib_root / "prototypes" / "act_depth_review"
+
+    @property
+    def coverage_jsonl_path(self) -> Path:
+        return self.ref_lib_root / "prototypes" / "profile_coverage" / "profile_coverage.jsonl"
+
+    def connect(self) -> sqlite3.Connection:
+        """Open a WAL SQLite connection with a 15s busy timeout."""
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA busy_timeout=15000")
+        return conn
+
+    def ensure_schema(self, conn: sqlite3.Connection | None = None) -> None:
+        """Idempotently create or migrate curation, audit, and archive tables."""
+        owns_conn = conn is None
+        active = self.connect() if conn is None else conn
+        try:
+            active.executescript(_DEPTH_TAG_SCHEMA_SQL)
+            existing_tags = {
+                str(r["name"])
+                for r in active.execute("PRAGMA table_info(plate_depth_tags)").fetchall()
+            }
+            for col_name, col_def in _MIGRATION_COLUMNS:
+                if col_name not in existing_tags:
+                    active.execute(
+                        f"ALTER TABLE plate_depth_tags ADD COLUMN {col_name} {col_def}"
+                    )
+                    existing_tags.add(col_name)
+            if {"act_site", "depth_level", "quality_tier", "review_status"}.issubset(
+                existing_tags
+            ):
+                active.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_depth_tags_query "
+                    "ON plate_depth_tags(act_site, depth_level, quality_tier, review_status)"
+                )
+
+            active.execute(
+                """
+                CREATE TABLE IF NOT EXISTS plate_metadata_audit (
+                    plate_id TEXT PRIMARY KEY,
+                    source_table TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    resolved_profile TEXT,
+                    atlas_slug TEXT,
+                    atlas_linked INTEGER NOT NULL DEFAULT 0,
+                    lora_linked INTEGER NOT NULL DEFAULT 0,
+                    primary_act_group TEXT,
+                    secondary_acts_json TEXT NOT NULL DEFAULT '[]',
+                    is_multi_use INTEGER NOT NULL DEFAULT 0,
+                    has_depth INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL DEFAULT ''
+                )
+                """
+            )
+            existing_audit = {
+                str(r["name"])
+                for r in active.execute("PRAGMA table_info(plate_metadata_audit)").fetchall()
+            }
+            for col_name, col_def in _AUDIT_COLUMNS:
+                if col_name not in existing_audit:
+                    active.execute(
+                        f"ALTER TABLE plate_metadata_audit ADD COLUMN {col_name} {col_def}"
+                    )
+            active.execute(
+                "CREATE INDEX IF NOT EXISTS idx_meta_audit_triage "
+                "ON plate_metadata_audit(cpu_triage_flag, sha256)"
+            )
+            if {"primary_act_group", "is_multi_use", "atlas_linked"}.issubset(existing_audit):
+                active.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_meta_audit_act "
+                    "ON plate_metadata_audit(primary_act_group, is_multi_use, atlas_linked)"
+                )
+
+            active.execute(
+                """
+                CREATE TABLE IF NOT EXISTS archived_plates_log (
+                    archive_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    plate_id TEXT NOT NULL,
+                    source_table TEXT NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    original_rel_path TEXT NOT NULL,
+                    archived_rel_path TEXT NOT NULL,
+                    row_json TEXT NOT NULL,
+                    extra_tags_json TEXT NOT NULL DEFAULT '[]',
+                    sidecars_json TEXT NOT NULL DEFAULT '[]',
+                    manifest_path TEXT NOT NULL,
+                    archived_at TEXT NOT NULL
+                )
+                """
+            )
+            active.execute(
+                "CREATE INDEX IF NOT EXISTS idx_archived_plates_lookup "
+                "ON archived_plates_log(source_table, plate_id, sha256)"
+            )
+            if owns_conn:
+                active.commit()
+        finally:
+            if owns_conn:
+                active.close()
+
+    def _resolve_plate_identity(
+        self,
+        conn: sqlite3.Connection,
+        record_id: str,
+        plate_meta_by_id: dict[str, dict[str, Any]] | None = None,
+    ) -> tuple[str, str, str]:
+        """Resolve `(source_table, sha256, plate_file)` for a review record ID."""
+        for table in ("shoot_plates", "plates"):
+            if _table_exists(conn, table):
+                row = conn.execute(
+                    f"SELECT sha256, plate_file FROM {table} WHERE id = ?",
+                    (record_id,),
+                ).fetchone()
+                if row is not None:
+                    return (table, str(row["sha256"] or ""), str(row["plate_file"] or ""))
+        if plate_meta_by_id and record_id in plate_meta_by_id:
+            meta = plate_meta_by_id[record_id]
+            paths = meta.get("paths") or {}
+            raw_rel = str(paths.get("raw_rel") or record_id).strip()
+            return ("act_depth_review", str(meta.get("sha256") or ""), raw_rel)
+        return ("act_depth_review", "", record_id)
+
+    def _upsert_correction(
+        self,
+        conn: sqlite3.Connection,
+        body: dict[str, Any],
+        plate_meta_by_id: dict[str, dict[str, Any]] | None = None,
+        *,
+        preserve_locked: bool = False,
+    ) -> tuple[bool, dict[str, Any]]:
+        record_id = str(body.get("record_id") or "").strip()
+        if not record_id:
+            raise ValueError("record_id is required")
+
+        raw_depth = body.get("insertion_depth")
+        if raw_depth is None or raw_depth == "":
+            depth_level: int | None = None
+        else:
+            try:
+                depth_level = int(raw_depth)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("insertion_depth must be between 1 and 5") from exc
+            if depth_level < 1 or depth_level > 5:
+                raise ValueError("insertion_depth must be between 1 and 5")
+
+        existing = conn.execute(
+            "SELECT review_status, quality_tier FROM plate_depth_tags WHERE plate_id = ?",
+            (record_id,),
+        ).fetchone()
+        if preserve_locked and existing is not None and str(existing["review_status"]) == "locked":
+            return (False, {})
+
+        source_table, sha256, plate_file = self._resolve_plate_identity(
+            conn, record_id, plate_meta_by_id
+        )
+        act_group = str(body.get("corrected_act_group") or "").strip() or None
+        fluid_presence = str(body.get("fluid_presence") or "").strip() or None
+        disposition = str(body.get("disposition") or "").strip() or None
+        insertion_site = str(body.get("insertion_site") or "").strip() or None
+        cast_scale = str(body.get("cast_scale") or "").strip() or None
+        fluid_sources = str(body.get("fluid_sources") or "").strip() or None
+        fluid_amount = str(body.get("fluid_amount") or "").strip() or None
+        depth_verdict = str(body.get("depth_verdict") or "").strip() or None
+        outline_verdict = str(body.get("outline_verdict") or "").strip() or None
+        notes = str(body.get("notes") or "").strip() or None
+        raw_tags = body.get("corrected_tags") or []
+        if isinstance(raw_tags, str):
+            corrected_tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        else:
+            corrected_tags = [str(t).strip() for t in raw_tags if str(t).strip()]
+
+        prior_quality = str(existing["quality_tier"] or "") if existing is not None else ""
+        if disposition == "reject":
+            quality_tier = "reject_bad"
+            review_status = "locked"
+        elif disposition == "archive":
+            quality_tier = "" if prior_quality == "reject_bad" else prior_quality
+            review_status = "locked"
+        else:
+            quality_tier = "" if prior_quality == "reject_bad" else prior_quality
+            review_status = "review_queue"
+
+        written_by = str(body.get("written_by") or "human_review").strip()
+        source_evidence = str(body.get("source_evidence") or record_id).strip()
+        confidence_tier = str(body.get("confidence_tier") or "locked_human").strip()
+        supersedes_id = str(body.get("supersedes_id") or record_id).strip()
+        saved_at = str(body.get("saved_at") or datetime.now(UTC).isoformat())
+
+        conn.execute(
+            """
+            INSERT INTO plate_depth_tags (
+                plate_id, source_table, sha256, plate_file, act_group,
+                depth_level, quality_tier, notes, review_status,
+                fluid_presence, disposition, corrected_tags_json,
+                depth_verdict, outline_verdict,
+                insertion_site, cast_scale, fluid_sources, fluid_amount,
+                written_by, source_evidence, confidence_tier, supersedes_id,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(plate_id) DO UPDATE SET
+                act_group = excluded.act_group,
+                depth_level = excluded.depth_level,
+                quality_tier = excluded.quality_tier,
+                notes = excluded.notes,
+                review_status = excluded.review_status,
+                fluid_presence = excluded.fluid_presence,
+                disposition = excluded.disposition,
+                corrected_tags_json = excluded.corrected_tags_json,
+                depth_verdict = excluded.depth_verdict,
+                outline_verdict = excluded.outline_verdict,
+                insertion_site = excluded.insertion_site,
+                cast_scale = excluded.cast_scale,
+                fluid_sources = excluded.fluid_sources,
+                fluid_amount = excluded.fluid_amount,
+                written_by = excluded.written_by,
+                source_evidence = excluded.source_evidence,
+                confidence_tier = excluded.confidence_tier,
+                supersedes_id = excluded.supersedes_id,
+                updated_at = excluded.updated_at
+            """,
+            (
+                record_id,
+                source_table,
+                sha256,
+                plate_file,
+                act_group,
+                depth_level,
+                quality_tier or None,
+                notes,
+                review_status,
+                fluid_presence,
+                disposition,
+                json.dumps(corrected_tags, ensure_ascii=False),
+                depth_verdict,
+                outline_verdict,
+                insertion_site,
+                cast_scale,
+                fluid_sources,
+                fluid_amount,
+                written_by,
+                source_evidence,
+                confidence_tier,
+                supersedes_id,
+                saved_at,
+            ),
+        )
+
+        saved_row = {
+            "schema": "chromatic.act_depth_correction.v1",
+            "written_by": written_by,
+            "source_evidence": source_evidence,
+            "confidence_tier": confidence_tier,
+            "supersedes_id": supersedes_id,
+            "record_id": record_id,
+            "saved_at": saved_at,
+            "corrected_act_group": act_group,
+            "insertion_depth": depth_level,
+            "fluid_presence": fluid_presence,
+            "disposition": disposition,
+            "insertion_site": insertion_site,
+            "cast_scale": cast_scale,
+            "fluid_sources": fluid_sources,
+            "fluid_amount": fluid_amount,
+            "corrected_tags": corrected_tags,
+            "depth_verdict": depth_verdict,
+            "outline_verdict": outline_verdict,
+            "notes": notes,
+        }
+        return (True, saved_row)
+
+    def _review_catalog(self) -> dict[str, dict[str, Any]]:
+        return {
+            str(row.get("record_id")): row
+            for row in _load_jsonl(self.review_dir / "act_depth_plates.jsonl")
+            if row.get("record_id")
+        }
+
+    def _import_legacy_once(self) -> None:
+        if self._legacy_imported:
+            return
+        self._legacy_imported = True
+        self.import_legacy_corrections()
+
+    def commit_reviews(self, corrections: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Validate a full review card per plate and write `plate_depth_tags`."""
+        if not isinstance(corrections, list):
+            raise ValueError("corrections required")
+        if not corrections:
+            return []
+        self._import_legacy_once()
+        catalog = self._review_catalog()
+        normalized = [self._normalize_review_card(body, catalog) for body in corrections]
+        shoots = {
+            str((catalog.get(row["record_id"]) or {}).get("shoot_key") or "")
+            for row in normalized
+        }
+        if len(shoots) > 1:
+            raise ValueError("corrections must belong to one album")
+        saved = self._write_review_cards(normalized, catalog, partial=False, preserve_locked=False)
+        self._append_review_audit(saved)
+        return saved
+
+    def _normalize_review_card(
+        self,
+        body: dict[str, Any],
+        catalog: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            raise ValueError("correction must be an object")
+        record_id = str(body.get("record_id") or "").strip()
+        if not record_id:
+            raise ValueError("record_id is required")
+        if record_id not in catalog:
+            raise ValueError(f"unknown record_id {record_id}")
+        act = self._clean_act(body.get("corrected_act_group"))
+        fluid = self._clean_choice(body.get("fluid_presence"), _FLUID_PRESENCE, "fluid_presence")
+        disposition = self._clean_choice(body.get("disposition"), _DISPOSITIONS, "disposition")
+        depth = self._clean_depth(body.get("insertion_depth"))
+        site = self._clean_choice(body.get("insertion_site"), _INSERTION_SITES, "insertion_site")
+        scale = self._clean_choice(body.get("cast_scale"), _CAST_SCALES, "cast_scale")
+        sources = self._clean_choice(body.get("fluid_sources"), _FLUID_SOURCES, "fluid_sources")
+        amount = self._clean_choice(body.get("fluid_amount"), _FLUID_AMOUNTS, "fluid_amount")
+        if disposition:
+            act = None
+            fluid = None
+            depth = None
+            site = None
+            scale = None
+            sources = None
+            amount = None
+        elif act is None:
+            if any(value is not None for value in (fluid, depth, site, scale, sources, amount)):
+                raise ValueError("Human Act is required")
+        else:
+            if act == "fluid_result" and fluid != "subject":
+                raise ValueError("fluid_result requires fluid presence subject")
+            if fluid == "subject" and act != "fluid_result":
+                raise ValueError("fluid presence subject requires fluid_result")
+            if depth is not None and act not in _DEPTH_ACTS:
+                raise ValueError("insertion depth does not apply to this act")
+            if site is not None and act != "one_site_penetration":
+                raise ValueError("insertion site applies only to one_site_penetration")
+            if (sources is None) != (amount is None):
+                raise ValueError("fluid volume needs both a source count and an amount")
+            if (sources is not None or amount is not None) and fluid not in ("visible", "subject"):
+                raise ValueError("fluid volume applies only when fluid is visible or the subject")
+        raw_tags = body.get("corrected_tags") or []
+        if isinstance(raw_tags, str):
+            tags = [part.strip() for part in raw_tags.split(",") if part.strip()]
+        else:
+            tags = [str(part).strip() for part in raw_tags if str(part).strip()]
+        return {
+            "record_id": record_id,
+            "corrected_act_group": act,
+            "insertion_depth": depth,
+            "fluid_presence": fluid,
+            "disposition": disposition,
+            "insertion_site": site,
+            "cast_scale": scale,
+            "fluid_sources": sources,
+            "fluid_amount": amount,
+            "corrected_tags": tags,
+            "depth_verdict": str(body.get("depth_verdict") or "").strip() or None,
+            "outline_verdict": str(body.get("outline_verdict") or "").strip() or None,
+            "notes": str(body.get("notes") or "").strip() or None,
+            "clear": _review_card_is_clear(act, fluid, depth, disposition, site, scale, sources, amount),
+        }
+
+    @staticmethod
+    def _clean_act(value: Any) -> str | None:
+        if value in (None, ""):
+            return None
+        text = str(value).strip()
+        if text not in _CANONICAL_ACTS:
+            raise ValueError("invalid corrected_act_group")
+        return text
+
+    @staticmethod
+    def _clean_choice(value: Any, allowed: frozenset[str], field: str) -> str | None:
+        if value in (None, ""):
+            return None
+        text = str(value).strip()
+        if text not in allowed:
+            raise ValueError(f"invalid {field}")
+        return text
+
+    @staticmethod
+    def _clean_depth(value: Any) -> int | None:
+        if value in (None, ""):
+            return None
+        try:
+            level = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid insertion_depth") from exc
+        if level not in (1, 2, 3, 4, 5):
+            raise ValueError("invalid insertion_depth")
+        return level
+
+    def _write_review_cards(
+        self,
+        cards: list[dict[str, Any]],
+        catalog: dict[str, dict[str, Any]],
+        *,
+        partial: bool,
+        preserve_locked: bool,
+    ) -> list[dict[str, Any]]:
+        saved: list[dict[str, Any]] = []
+        with self.connect() as conn:
+            self.ensure_schema(conn)
+            for card in cards:
+                wrote = self._write_one_review(
+                    conn, card, catalog, partial=partial, preserve_locked=preserve_locked
+                )
+                if wrote is not None:
+                    saved.append(wrote)
+            conn.commit()
+        return saved
+
+    def _write_one_review(
+        self,
+        conn: sqlite3.Connection,
+        card: dict[str, Any],
+        catalog: dict[str, dict[str, Any]],
+        *,
+        partial: bool,
+        preserve_locked: bool,
+    ) -> dict[str, Any] | None:
+        record_id = card["record_id"]
+        existing = conn.execute(
+            "SELECT * FROM plate_depth_tags WHERE plate_id = ?",
+            (record_id,),
+        ).fetchone()
+        if preserve_locked and existing is not None and str(existing["review_status"]) == "locked":
+            return None
+        merged = self._merge_partial(card, existing) if partial else card
+        if merged["clear"]:
+            if existing is not None and not partial:
+                conn.execute("DELETE FROM plate_depth_tags WHERE plate_id = ?", (record_id,))
+            elif partial:
+                return None
+            return self._saved_review_row(record_id, merged, datetime.now(UTC).isoformat())
+        changed, saved = self._upsert_correction(conn, merged, catalog, preserve_locked=False)
+        if not changed:
+            return None
+        return saved
+
+    @staticmethod
+    def _merge_partial(card: dict[str, Any], existing: sqlite3.Row | None) -> dict[str, Any]:
+        """Legacy lines omit keys. An omitted key keeps the stored answer."""
+        if existing is None:
+            merged = dict(card)
+        else:
+            try:
+                tags = json.loads(str(existing["corrected_tags_json"] or "[]"))
+            except json.JSONDecodeError:
+                tags = []
+            stored = {
+                "corrected_act_group": existing["act_group"] or None,
+                "insertion_depth": existing["depth_level"],
+                "fluid_presence": existing["fluid_presence"] or None,
+                "disposition": existing["disposition"] or None,
+                "insertion_site": existing["insertion_site"] or None,
+                "cast_scale": existing["cast_scale"] or None,
+                "fluid_sources": existing["fluid_sources"] or None,
+                "fluid_amount": existing["fluid_amount"] or None,
+                "corrected_tags": tags if isinstance(tags, list) else [],
+                "depth_verdict": existing["depth_verdict"] or None,
+                "outline_verdict": existing["outline_verdict"] or None,
+                "notes": existing["notes"] or None,
+            }
+            merged = dict(card)
+            for key, stored_value in stored.items():
+                if key not in card.get("_keys", ()):
+                    merged[key] = stored_value
+        merged["clear"] = _review_card_is_clear(
+            merged.get("corrected_act_group"),
+            merged.get("fluid_presence"),
+            merged.get("insertion_depth"),
+            merged.get("disposition"),
+            merged.get("insertion_site"),
+            merged.get("cast_scale"),
+            merged.get("fluid_sources"),
+            merged.get("fluid_amount"),
+        )
+        return merged
+
+    def _saved_review_row(self, record_id: str, card: dict[str, Any], saved_at: str) -> dict[str, Any]:
+        return {
+            "schema": "chromatic.act_depth_correction.v1",
+            "written_by": "human_review",
+            "source_evidence": record_id,
+            "confidence_tier": "locked_human",
+            "supersedes_id": record_id,
+            "record_id": record_id,
+            "saved_at": saved_at,
+            "corrected_act_group": card.get("corrected_act_group"),
+            "insertion_depth": card.get("insertion_depth"),
+            "fluid_presence": card.get("fluid_presence"),
+            "disposition": card.get("disposition"),
+            "insertion_site": card.get("insertion_site"),
+            "cast_scale": card.get("cast_scale"),
+            "fluid_sources": card.get("fluid_sources"),
+            "fluid_amount": card.get("fluid_amount"),
+            "corrected_tags": card.get("corrected_tags") or [],
+            "depth_verdict": card.get("depth_verdict"),
+            "outline_verdict": card.get("outline_verdict"),
+            "notes": card.get("notes"),
+        }
+
+    def _append_review_audit(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        path = self.review_dir / "act_depth_corrections.jsonl"
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a", encoding="utf-8") as handle:
+                for row in rows:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except OSError:
+            return
+
+    def import_legacy_corrections(self, jsonl_path: Path | None = None) -> int:
+        """Import the newest JSONL line per plate. Omitted keys keep the stored answer."""
+        self._legacy_imported = True
+        target = (
+            Path(jsonl_path).resolve()
+            if jsonl_path is not None
+            else (self.review_dir / "act_depth_corrections.jsonl")
+        )
+        latest: dict[str, dict[str, Any]] = {}
+        for row in _load_jsonl(target):
+            rid = str(row.get("record_id") or "").strip()
+            if rid:
+                latest[rid] = row
+        if not latest:
+            return 0
+        catalog = self._review_catalog()
+        imported = 0
+        with self.connect() as conn:
+            self.ensure_schema(conn)
+            for row in latest.values():
+                record_id = str(row.get("record_id") or "").strip()
+                if record_id not in catalog:
+                    continue
+                existing = conn.execute(
+                    "SELECT review_status FROM plate_depth_tags WHERE plate_id = ?",
+                    (record_id,),
+                ).fetchone()
+                if existing is not None and str(existing["review_status"]) == "locked":
+                    continue
+                try:
+                    card = self._normalize_review_card(row, catalog)
+                except ValueError:
+                    continue
+                card["_keys"] = set(row)
+                wrote = self._write_one_review(
+                    conn, card, catalog, partial=True, preserve_locked=True
+                )
+                if wrote is not None:
+                    imported += 1
+            conn.commit()
+        return imported
+
+    def save_review_correction(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Save one review card into `plate_depth_tags`."""
+        saved = self.commit_reviews([body])
+        return saved[0]
+
+    def save_review_corrections(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Atomically save one album of review cards into `plate_depth_tags`."""
+        return self.commit_reviews(items)
+
+    def export_reviews_jsonl(self, out_path: Path | None = None) -> list[dict[str, Any]]:
+        """Dump all human tags/reviews from `plate_depth_tags` (optionally to JSONL)."""
+        with self.connect() as conn:
+            self.ensure_schema(conn)
+            has_shoots = _table_exists(conn, "shoot_plates")
+            has_plates = _table_exists(conn, "plates")
+            join_shoots = "LEFT JOIN shoot_plates sp ON sp.id = t.plate_id" if has_shoots else ""
+            join_plates = "LEFT JOIN plates p ON p.id = t.plate_id" if has_plates else ""
+            sidecar_select = (
+                "COALESCE(sp.depth_file, p.depth_file, '') AS depth_file, "
+                "COALESCE(sp.pose_file, p.pose_file, '') AS pose_file, "
+                "COALESCE(sp.outline_file, p.outline_file, '') AS outline_file"
+                if (has_shoots and has_plates)
+                else "'' AS depth_file, '' AS pose_file, '' AS outline_file"
+            )
+            rows = conn.execute(
+                f"""
+                SELECT t.*, {sidecar_select}
+                FROM plate_depth_tags t
+                {join_shoots}
+                {join_plates}
+                ORDER BY t.updated_at DESC
+                """
+            ).fetchall()
+            records = [dict(r) for r in rows]
+
+        if out_path is not None:
+            dest = Path(out_path).resolve()
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            lines = [json.dumps(rec, ensure_ascii=False) for rec in records]
+            dest.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        return records
+
+    def _resolve_maps_by_sha(
+        self,
+        conn: sqlite3.Connection,
+        sha256: str,
+        pose: str = "",
+        depth: str = "",
+        outline: str = "",
+    ) -> tuple[str, str, str]:
+        """Fill missing pose/depth/outline paths by content SHA-256 across library tables."""
+        clean_sha = str(sha256 or "").strip()
+        if not clean_sha or (pose and depth and outline):
+            return (pose, depth, outline)
+        for table in ("shoot_plates", "plates"):
+            if not _table_exists(conn, table):
+                continue
+            for r in conn.execute(
+                f"SELECT pose_file, depth_file, outline_file FROM {table} WHERE sha256 = ?",
+                (clean_sha,),
+            ).fetchall():
+                pose = pose or str(r["pose_file"] or "").strip()
+                depth = depth or str(r["depth_file"] or "").strip()
+                outline = outline or str(r["outline_file"] or "").strip()
+                if pose and depth and outline:
+                    return (pose, depth, outline)
+        return (pose, depth, outline)
+
+    def promote_to_anchor(
+        self,
+        plate_id: str,
+        *,
+        source_table: str = "shoot_plates",
+    ) -> dict[str, Any]:
+        """Explicitly promote a Pool Plate (`shoot_plates`) into Anchor Plates (`plates`)."""
+        clean_id = str(plate_id or "").strip()
+        if not clean_id:
+            raise ValueError("plate_id is required")
+
+        with self.connect() as conn:
+            self.ensure_schema(conn)
+            if source_table == "plates" and _table_exists(conn, "plates"):
+                existing_anchor = conn.execute(
+                    "SELECT id, act_group FROM plates WHERE id = ?",
+                    (clean_id,),
+                ).fetchone()
+                if existing_anchor is not None:
+                    return {
+                        "ok": True,
+                        "promoted": False,
+                        "already_exists": True,
+                        "anchor_id": str(existing_anchor["id"]),
+                        "act_group": str(existing_anchor["act_group"]),
+                    }
+
+            if not _table_exists(conn, "shoot_plates"):
+                raise ValueError("shoot_plates table is missing")
+            sp = conn.execute("SELECT * FROM shoot_plates WHERE id = ?", (clean_id,)).fetchone()
+            if sp is None:
+                raise ValueError(f"Unknown Pool Plate {clean_id!r}")
+
+            if not _table_exists(conn, "plates"):
+                raise ValueError("plates table is missing")
+
+            sha = str(sp["sha256"] or "").strip()
+            tag = conn.execute(
+                "SELECT act_group, disposition FROM plate_depth_tags WHERE plate_id = ?",
+                (clean_id,),
+            ).fetchone()
+            disposition = str(tag["disposition"] or "") if tag is not None else ""
+            act_group = str(tag["act_group"] or "").strip() if tag is not None else ""
+            if disposition in _DISPOSITIONS or act_group not in _CANONICAL_ACTS:
+                raise ValueError("plate has no Training Act")
+            if sha:
+                dup = conn.execute(
+                    "SELECT id, act_group FROM plates WHERE sha256 = ?",
+                    (sha,),
+                ).fetchone()
+                if dup is not None:
+                    return {
+                        "ok": True,
+                        "promoted": False,
+                        "already_exists": True,
+                        "anchor_id": str(dup["id"]),
+                        "act_group": str(dup["act_group"]),
+                    }
+
+            if _table_exists(conn, "act_groups"):
+                conn.execute(
+                    "INSERT OR IGNORE INTO act_groups (act_group, target_min, target_max) "
+                    "VALUES (?, 3, 5)",
+                    (act_group,),
+                )
+
+            shoot_key = str(sp["shoot_key"] or "shoot").strip()
+            short_hash = (sha[:8] if sha else clean_id.replace(":", "_"))[:16]
+            base_anchor_id = f"{act_group}__{shoot_key}__{short_hash}"
+            anchor_id = base_anchor_id
+            slug = str(sp["canonical_slug"] or base_anchor_id)
+            suffix = 1
+            while (
+                conn.execute("SELECT 1 FROM plates WHERE id = ?", (anchor_id,)).fetchone()
+                is not None
+                or conn.execute(
+                    "SELECT 1 FROM plates WHERE canonical_slug = ?", (slug,)
+                ).fetchone()
+                is not None
+            ):
+                suffix += 1
+                anchor_id = f"{base_anchor_id}__{suffix}"
+                slug = f"{base_anchor_id}__{suffix}"
+
+            pose_file, depth_file, outline_file = self._resolve_maps_by_sha(
+                conn,
+                sha,
+                pose=str(sp["pose_file"] or ""),
+                depth=str(sp["depth_file"] or ""),
+                outline=str(sp["outline_file"] or ""),
+            )
+
+            conn.execute(
+                """
+                INSERT INTO plates (
+                    id, canonical_slug, act_group, visual_act,
+                    plate_file, pose_file, depth_file, outline_file,
+                    sha256, source_profile
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    anchor_id,
+                    slug,
+                    act_group,
+                    str(sp["visual_act"] or ""),
+                    str(sp["plate_file"] or ""),
+                    pose_file,
+                    depth_file,
+                    outline_file,
+                    sha,
+                    str(sp["atlas_profile"] or ""),
+                ),
+            )
+            conn.commit()
+            return {
+                "ok": True,
+                "promoted": True,
+                "already_exists": False,
+                "anchor_id": anchor_id,
+                "act_group": act_group,
+            }
+
+    def load_coverage(
+        self,
+        atlas_root: Path | None = None,
+        *,
+        refresh: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Load Profile Coverage rows from JSONL cache or compute live from SQLite."""
+        if not refresh and atlas_root is None and self.coverage_jsonl_path.is_file():
+            return _load_jsonl(self.coverage_jsonl_path)
+        if not self.db_path.is_file():
+            return []
+        with self.connect() as conn:
+            if not _table_exists(conn, "act_groups"):
+                return _load_jsonl(self.coverage_jsonl_path)
+        from .coverage import load_library_coverage
+
+        return load_library_coverage(self.db_path, atlas_root)
+
+    def load_review_albums(self) -> list[dict[str, Any]]:
+        """Load album stamps plus the Training Act mix counted from reviewed plates."""
+        albums = _load_jsonl(self.review_dir / "act_depth_albums.jsonl")
+        mix_by_shoot: dict[str, dict[str, int]] = {}
+        for plate in self.load_review_plates():
+            act = plate.get("training_act")
+            shoot = str(plate.get("shoot_key") or "")
+            if not shoot or not act:
+                continue
+            bucket = mix_by_shoot.setdefault(shoot, {})
+            bucket[str(act)] = bucket.get(str(act), 0) + 1
+        for album in albums:
+            mix = mix_by_shoot.get(str(album.get("shoot_key") or ""), {})
+            album["machine_primary_act_group"] = album.get("primary_act_group")
+            album["corrected_act_mix"] = mix
+            album["corrected_primary_act_group"] = _primary_act(mix)
+        return albums
+
+    def load_review_plates(
+        self,
+        *,
+        act: str = "",
+        shoot: str = "",
+        flag: str = "",
+    ) -> list[dict[str, Any]]:
+        """Merge machine-tagged `/review` plates with canonical SQLite human corrections."""
+        self._import_legacy_once()
+        raw_plates = _load_jsonl(self.review_dir / "act_depth_plates.jsonl")
+        if not raw_plates:
+            return []
+
+        by_plate_id: dict[str, dict[str, Any]] = {}
+        if self.db_path.is_file():
+            with self.connect() as conn:
+                if _table_exists(conn, "plate_depth_tags"):
+                    self.ensure_schema(conn)
+                    for r in conn.execute("SELECT * FROM plate_depth_tags").fetchall():
+                        by_plate_id[str(r["plate_id"])] = dict(r)
+
+        merged: list[dict[str, Any]] = []
+        for row in raw_plates:
+            if act and row.get("act_group") != act:
+                continue
+            if shoot and row.get("shoot_key") != shoot:
+                continue
+            if flag and flag not in (row.get("flags") or []):
+                continue
+            rid = str(row.get("record_id") or "")
+            tag_row = by_plate_id.get(rid)
+            human: dict[str, Any] | None = None
+            if tag_row is not None:
+                try:
+                    corr_tags = json.loads(str(tag_row.get("corrected_tags_json") or "[]"))
+                except json.JSONDecodeError:
+                    corr_tags = []
+                human = {
+                    "record_id": rid,
+                    "corrected_act_group": tag_row.get("act_group") or None,
+                    "insertion_depth": tag_row.get("depth_level"),
+                    "fluid_presence": tag_row.get("fluid_presence") or None,
+                    "disposition": tag_row.get("disposition") or None,
+                    "insertion_site": tag_row.get("insertion_site") or None,
+                    "cast_scale": tag_row.get("cast_scale") or None,
+                    "fluid_sources": tag_row.get("fluid_sources") or None,
+                    "fluid_amount": tag_row.get("fluid_amount") or None,
+                    "corrected_tags": corr_tags if isinstance(corr_tags, list) else [],
+                    "depth_verdict": tag_row.get("depth_verdict") or None,
+                    "outline_verdict": tag_row.get("outline_verdict") or None,
+                    "notes": tag_row.get("notes") or None,
+                    "written_by": tag_row.get("written_by") or "human_review",
+                    "confidence_tier": tag_row.get("confidence_tier") or "locked_human",
+                    "saved_at": tag_row.get("updated_at") or "",
+                }
+            merged.append(
+                {
+                    "record_id": rid,
+                    "shoot_key": row.get("shoot_key"),
+                    "act_group": row.get("act_group"),
+                    "visual_act": row.get("visual_act"),
+                    "beat_id": row.get("beat_id"),
+                    "surface_stage": row.get("surface_stage"),
+                    "tags": row.get("tags") or [],
+                    "lanes": row.get("lanes") or [],
+                    "flags": row.get("flags") or [],
+                    "paths": row.get("paths") or {},
+                    "metrics": row.get("metrics") or {},
+                    "album_uniqueness": row.get("album_uniqueness") or {},
+                    "system": {
+                        "act_group": row.get("act_group"),
+                        "visual_act": row.get("visual_act"),
+                        "tags": row.get("tags") or [],
+                        "flags": row.get("flags") or [],
+                        "confidence_tier": row.get("confidence_tier"),
+                        "written_by": row.get("written_by"),
+                    },
+                    "human": human,
+                    "training_act": _training_act(human),
+                }
+            )
+        return merged
+
+    def resolve_media_path(self, rel: str) -> Path:
+        """Resolve a relative library image path safely via `path_guard`."""
+        resolved, _ = validate_relative_path(rel, self.ref_lib_root)
+        if not resolved.is_file():
+            raise FileNotFoundError(rel)
+        return resolved

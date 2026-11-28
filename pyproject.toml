@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chromatic-reference-studio"
+version = "0.1.0"
+description = "Standalone Reference Library curation, :8199 Depth Tagger, Act-Depth Review, and CPU triage studio."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "aiohttp>=3.9",
+  "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+triage = [
+  "numpy>=1.26",
+  "opencv-python-headless>=4.9",
+  "imagehash>=4.3",
+]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+]
+
+[project.scripts]
+ref-studio = "reference_studio.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+reference_studio = ["web/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
