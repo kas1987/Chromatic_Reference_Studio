@@ -31,3 +31,13 @@ def test_canonical_acts_matches_shared_contract(tmp_path: Path) -> None:
         live_root = Path(anchor) / ".000_AI_Studio_Lib" / "media" / "reference-library"
     if (live_root / "canonical_acts.json").is_file():
         assert load_canonical_acts_contract(live_root) == CANONICAL_ACTS
+
+
+def test_canonical_acts_matches_versioned_contract_and_sibling() -> None:
+    repo = Path(__file__).resolve().parents[1]
+    versioned = repo / "contracts" / "canonical_acts.json"
+    assert versioned.is_file(), "contracts/canonical_acts.json must be tracked in the repo"
+    assert load_canonical_acts_contract(versioned.parent) == CANONICAL_ACTS
+    sibling = repo.parent / ".110_Chromatic_Nodes" / "contracts" / "canonical_acts.json"
+    if sibling.is_file():
+        assert sibling.read_bytes() == versioned.read_bytes(), f"drift vs {sibling}"
