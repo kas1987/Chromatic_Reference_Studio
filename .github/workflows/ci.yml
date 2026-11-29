@@ -17,6 +17,8 @@ jobs:
           python -m pip install --upgrade pip ruff
           pip install -e ".[dev,triage]"
       - name: Lint with ruff
-        run: ruff check src tests
+        run: ruff check src tests scripts/preflight.py
+      - name: Run boundary preflight
+        run: python scripts/preflight.py
       - name: Run pytest
         run: pytest -q

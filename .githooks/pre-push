@@ -1,0 +1,45 @@
+#!/usr/bin/env sh
+# Stage-3 Pre-Push Contract Gate for Chromatic_Reference_Studio.
+# Verifies write-side DB/schema safety and cross-repo canonical_acts parity before push.
+# Escape hatch (feature branches only): git push --no-verify
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+if [ -n "${REF_STUDIO_PYTHON:-}" ]; then
+  PYTHON_BIN="$REF_STUDIO_PYTHON"
+elif [ -x ".venv/Scripts/python.exe" ]; then
+  PYTHON_BIN=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ]; then
+  PYTHON_BIN=".venv/bin/python"
+else
+  PYTHON_BIN="python"
+fi
+
+STUDIO_OPS_CLI="/d/.110_Chromatic_Nodes/scripts/studio_ops.py"
+log_gate() {
+  if [ -f "$STUDIO_OPS_CLI" ]; then
+    "$PYTHON_BIN" "$STUDIO_OPS_CLI" log-gate Chromatic_Reference_Studio pre-push "$1" $2 >/dev/null 2>&1 || true
+  fi
+}
+
+run_step() {
+  NAME="$1"
+  shift
+  echo "[gate:pre-push] ${NAME}..."
+  if "$@"; then
+    log_gate "$NAME" "--passed"
+  else
+    log_gate "$NAME" ""
+    exit 1
+  fi
+}
+
+run_step preflight "$PYTHON_BIN" scripts/preflight.py
+run_step contract_tests "$PYTHON_BIN" -m pytest -q \
+  tests/test_preflight.py \
+  tests/test_canonical_acts_parity.py \
+  tests/test_reference_library_module.py
+
+echo "[gate:pre-push] PASS"

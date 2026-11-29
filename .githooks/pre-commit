@@ -1,0 +1,56 @@
+#!/usr/bin/env sh
+# Stage-3 Fast Pre-Commit Gate (<2s) for Chromatic_Reference_Studio.
+# Enforces locked write-side boundaries without slowing down prototyping.
+# Emergency WIP escape hatch (feature branches only): git commit --no-verify
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+if [ -n "${REF_STUDIO_PYTHON:-}" ]; then
+  PYTHON_BIN="$REF_STUDIO_PYTHON"
+elif [ -x ".venv/Scripts/python.exe" ]; then
+  PYTHON_BIN=".venv/Scripts/python.exe"
+elif [ -x ".venv/bin/python" ]; then
+  PYTHON_BIN=".venv/bin/python"
+else
+  PYTHON_BIN="python"
+fi
+
+STUDIO_OPS_CLI="/d/.110_Chromatic_Nodes/scripts/studio_ops.py"
+log_gate() {
+  if [ -f "$STUDIO_OPS_CLI" ]; then
+    "$PYTHON_BIN" "$STUDIO_OPS_CLI" log-gate Chromatic_Reference_Studio pre-commit "$1" $2 >/dev/null 2>&1 || true
+  fi
+}
+
+echo "[gate:pre-commit] preflight..."
+if "$PYTHON_BIN" scripts/preflight.py; then
+  log_gate preflight "--passed"
+else
+  log_gate preflight ""
+  exit 1
+fi
+
+STAGED_PY="$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')"
+if [ -n "$STAGED_PY" ]; then
+  RUFF_BIN=""
+  if command -v ruff >/dev/null 2>&1; then
+    RUFF_BIN="ruff"
+  elif [ -x ".venv/Scripts/ruff.exe" ]; then
+    RUFF_BIN=".venv/Scripts/ruff.exe"
+  fi
+  if [ -n "$RUFF_BIN" ]; then
+    echo "[gate:pre-commit] ruff check (staged .py)..."
+    if git diff --cached --name-only --diff-filter=ACMR -z -- '*.py' | xargs -0 "$RUFF_BIN" check; then
+      log_gate ruff_staged "--passed"
+    else
+      log_gate ruff_staged ""
+      exit 1
+    fi
+  else
+    echo "[gate:pre-commit] ruff not found; skipping staged lint"
+  fi
+fi
+
+echo "[gate:pre-commit] PASS"
