@@ -5,17 +5,45 @@ from __future__ import annotations
 import argparse
 import importlib
 import sys
-from typing import Callable
+from collections.abc import Callable
 
 _SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
-    "serve": ("reference_studio.server", "cli_main", "Run the unified :8199 Depth Tagger + Act-Depth Review server."),
-    "act-depth": ("reference_studio.act_depth", "cli_main", "Build or fill Act-Depth Review sidecars and manifests."),
-    "triage": ("reference_studio.triage", "cli_main", "Run CPU-first hashing, framing, and sharpness plate triage."),
-    "archive-rejects": ("reference_studio.archive", "cli_main", "Archive rejected plates out of active folders with full logs."),
-    "organize": ("reference_studio.organize", "cli_main", "Organize Reference Library plates and rebuild reference_library.db."),
-    "audit": ("reference_studio.audit", "cli_main", "Audit Reference Library metadata against Atlas profiles."),
+    "serve": (
+        "reference_studio.server",
+        "cli_main",
+        "Run the unified :8199 Depth Tagger + Act-Depth Review server.",
+    ),
+    "act-depth": (
+        "reference_studio.act_depth",
+        "cli_main",
+        "Build or fill Act-Depth Review sidecars and manifests.",
+    ),
+    "triage": (
+        "reference_studio.triage",
+        "cli_main",
+        "Run CPU-first hashing, framing, and sharpness plate triage.",
+    ),
+    "archive-rejects": (
+        "reference_studio.archive",
+        "cli_main",
+        "Archive rejected plates out of active folders with full logs.",
+    ),
+    "organize": (
+        "reference_studio.organize",
+        "cli_main",
+        "Organize Reference Library plates and rebuild reference_library.db.",
+    ),
+    "audit": (
+        "reference_studio.audit",
+        "cli_main",
+        "Audit Reference Library metadata against Atlas profiles.",
+    ),
     "coverage": ("reference_studio.coverage", "cli_main", "Report blueprint and profile coverage."),
-    "validate": ("reference_studio.validator", "cli_main", "Validate Reference Library index, sidecars, and shoots."),
+    "validate": (
+        "reference_studio.validator",
+        "cli_main",
+        "Validate Reference Library index, sidecars, and shoots.",
+    ),
 }
 
 
@@ -38,7 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     if not raw or raw[0] in ("-h", "--help"):
         help_parser = argparse.ArgumentParser(
             prog="ref-studio",
-            description="Chromatic_Reference_Studio CLI for Reference Library curation and :8199 UI.",
+            description=(
+                "Chromatic_Reference_Studio CLI for Reference Library curation and :8199 UI."
+            ),
         )
         help_sub = help_parser.add_subparsers(dest="command")
         for name, (_, _, help_text) in _SUBCOMMANDS.items():

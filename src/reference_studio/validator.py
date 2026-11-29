@@ -69,9 +69,7 @@ def _check_guardrails(item_id: str, entry: dict[str, Any], errors: list[str]) ->
 
     retired_hit = find_retired_checkpoint(combined)
     if retired_hit is not None:
-        errors.append(
-            f"[{item_id}] retired checkpoint reference forbidden: {retired_hit!r}"
-        )
+        errors.append(f"[{item_id}] retired checkpoint reference forbidden: {retired_hit!r}")
 
     if has_unguarded_hood_near_genital(combined):
         errors.append(
@@ -176,7 +174,9 @@ def audit_blueprint_coverage(
             raw_target = default_min
         target = max(1, int(raw_target))
 
-        count = sum(1 for entry in items if isinstance(entry, dict) and item_matches_slot(entry, spec))
+        count = sum(
+            1 for entry in items if isinstance(entry, dict) and item_matches_slot(entry, spec)
+        )
         pct = min(100, int(round(100 * count / target))) if target else 0
         if count >= target:
             status = "complete"
@@ -223,9 +223,7 @@ def _audit_blueprint_coverage(
         warnings.append(f"blueprint unreadable ({blueprint_path.name}): {exc}")
         return None
 
-    result = audit_blueprint_coverage(
-        blueprint, items, blueprint_label=str(blueprint_path)
-    )
+    result = audit_blueprint_coverage(blueprint, items, blueprint_label=str(blueprint_path))
     if result is None:
         return None
     for gap in result["gaps"]:
@@ -253,10 +251,7 @@ def _validate_shoots_db(
 
     try:
         conn.row_factory = sqlite3.Row
-        cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(nsfw_plate)").fetchall()
-        }
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(nsfw_plate)").fetchall()}
         if not cols:
             return {
                 "total_plates": 0,
@@ -492,9 +487,7 @@ def validate_reference_library(
             actual_sha = _sha256_file(img_path)
             if actual_sha in seen_hashes:
                 dup_of = seen_hashes[actual_sha]
-                errors.append(
-                    f"[{item_id}] duplicate image content SHA-256 matching {dup_of!r}"
-                )
+                errors.append(f"[{item_id}] duplicate image content SHA-256 matching {dup_of!r}")
             else:
                 seen_hashes[actual_sha] = item_id
 

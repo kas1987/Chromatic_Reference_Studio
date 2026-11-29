@@ -205,6 +205,10 @@ def run_cpu_triage(
 
     summary = {
         "schema_version": "1.0.0",
+        "written_by": "reference_studio.triage",
+        "source_evidence": str(lib.db_path),
+        "confidence_tier": "verified_cpu",
+        "supersedes_id": None,
         "total_unique_scanned": len(rows),
         "dhash_threshold": dhash_threshold,
         "sharpness_floor": sharpness_floor,

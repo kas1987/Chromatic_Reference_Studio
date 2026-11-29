@@ -45,9 +45,7 @@ def _sha256_file(path: Path) -> str:
 
 def _atomic_write_json(dest: Path, payload: Any) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=dest.parent, prefix=f".{dest.stem}_", suffix=".tmp.json"
-    )
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.stem}_", suffix=".tmp.json")
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
@@ -294,7 +292,9 @@ def build_reorganize_plan(
             "axes": axes,
             "prompt_fragment": str(entry.get("prompt_fragment") or "").strip(),
             "sha256": digest,
-            "scores": dict(entry.get("scores") or {}) if isinstance(entry.get("scores"), dict) else {},
+            "scores": dict(entry.get("scores") or {})
+            if isinstance(entry.get("scores"), dict)
+            else {},
         }
         if src_pose is not None or dst_pose.is_file():
             updated_entry["pose_file"] = target_pose_rel
@@ -448,10 +448,7 @@ def write_reference_library_db(
     target_min = int(blueprint.get("target_min") or 3)
     target_max = int(blueprint.get("target_max") or 5)
     eff_shoots_db = shoots_db_path
-    if (
-        eff_shoots_db is None
-        and root.resolve() == default_ref_lib_root().resolve()
-    ):
+    if eff_shoots_db is None and root.resolve() == default_ref_lib_root().resolve():
         cand_shoots = default_shoots_db()
         if cand_shoots.is_file():
             eff_shoots_db = cand_shoots
@@ -530,7 +527,8 @@ def write_reference_library_db(
             FROM plates
             UNION ALL
             SELECT 'shoot' AS source, id, canonical_slug, act_group, visual_act,
-                   plate_file, pose_file, depth_file, outline_file, sha256, atlas_profile AS source_profile
+                   plate_file, pose_file, depth_file, outline_file, sha256,
+                   atlas_profile AS source_profile
             FROM shoot_plates;
             CREATE INDEX IF NOT EXISTS idx_plates_act_framing ON plates(act_group, framing);
             CREATE INDEX IF NOT EXISTS idx_plates_visual_act ON plates(visual_act);
@@ -723,7 +721,10 @@ def cli_main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `ref-studio organize`."""
     parser = argparse.ArgumentParser(
         prog="ref-studio organize",
-        description="Reorganize reference-library plates/maps by canonical act and build reference_library.db.",
+        description=(
+            "Reorganize reference-library plates/maps by canonical act "
+            "and build reference_library.db."
+        ),
     )
     parser.add_argument(
         "--root",

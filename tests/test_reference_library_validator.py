@@ -237,8 +237,12 @@ def test_validator_checks_shoots_db_plates_and_maps(tmp_path: Path) -> None:
     )
 
     _write_png(lib_root / "shoots" / "yoga_poses" / "plates" / "y1.png", (640, 640), (12, 13, 14))
-    _write_png(lib_root / "maps" / "pose" / "shoots" / "yoga_poses" / "y1.png", (640, 640), (1, 1, 1))
-    _write_png(lib_root / "maps" / "depth" / "shoots" / "yoga_poses" / "y1.png", (640, 640), (2, 2, 2))
+    _write_png(
+        lib_root / "maps" / "pose" / "shoots" / "yoga_poses" / "y1.png", (640, 640), (1, 1, 1)
+    )
+    _write_png(
+        lib_root / "maps" / "depth" / "shoots" / "yoga_poses" / "y1.png", (640, 640), (2, 2, 2)
+    )
     _write_png(lib_root / "shoots" / "yoga_poses" / "plates" / "y2.png", (640, 640), (15, 16, 17))
 
     conn = sqlite3.connect(str(db_path))
@@ -255,8 +259,13 @@ def test_validator_checks_shoots_db_plates_and_maps(tmp_path: Path) -> None:
         );
         """
     )
+    sql = (
+        "INSERT INTO nsfw_plate "
+        "(album_id, shoot_key, filename, path, pose_file, depth_file) "
+        "VALUES (?, ?, ?, ?, ?, ?)"
+    )
     conn.execute(
-        "INSERT INTO nsfw_plate (album_id, shoot_key, filename, path, pose_file, depth_file) VALUES (?, ?, ?, ?, ?, ?)",
+        sql,
         (
             -1,
             "yoga_poses",
@@ -277,7 +286,7 @@ def test_validator_checks_shoots_db_plates_and_maps(tmp_path: Path) -> None:
     }
 
     conn.execute(
-        "INSERT INTO nsfw_plate (album_id, shoot_key, filename, path, pose_file, depth_file) VALUES (?, ?, ?, ?, ?, ?)",
+        sql,
         (-1, "yoga_poses", "y2.png", "shoots/yoga_poses/plates/y2.png", None, None),
     )
     conn.commit()
@@ -286,7 +295,7 @@ def test_validator_checks_shoots_db_plates_and_maps(tmp_path: Path) -> None:
     assert any("missing sidecar(s)" in w for w in warn_report["warnings"])
 
     conn.execute(
-        "INSERT INTO nsfw_plate (album_id, shoot_key, filename, path, pose_file, depth_file) VALUES (?, ?, ?, ?, ?, ?)",
+        sql,
         (-1, "yoga_poses", "bad.png", "../outside.png", None, None),
     )
     conn.commit()

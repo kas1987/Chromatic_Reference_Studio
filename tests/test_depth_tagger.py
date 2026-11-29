@@ -324,3 +324,33 @@ async def test_lazy_act_depth_mount_hook(tmp_path: Path, monkeypatch: pytest.Mon
         resp = await client.get("/act-depth")
         assert resp.status == 200
         assert (await resp.json())["mounted"] is True
+
+
+@pytest.mark.asyncio
+async def test_post_tag_sanitizes_traversal_in_mask_stem(tmp_path: Path) -> None:
+    ref_lib = tmp_path / "ref_lib_mask_guard"
+    db_path = _seed_temp_db(ref_lib)
+    app = create_app(db_path=db_path, ref_lib_root=ref_lib)
+    buf = io.BytesIO()
+    Image.new("L", (16, 16), 255).save(buf, format="PNG")
+    tiny_png_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    async with TestClient(TestServer(app)) as client:
+        resp = await client.post(
+            "/api/tag",
+            json={
+                "plate_id": "..\\..\\escape:id",
+                "source_table": "shoot_plates",
+                "sha256": "..\\..\\evil_sha",
+                "plate_file": "shoots/album_test/plates/001.jpg",
+                "act_site": "vaginal_single",
+                "insertion_mask_data_url": tiny_png_url,
+            },
+        )
+        assert resp.status == 200
+        data = await resp.json()
+        saved_rel = data["saved_masks"]["insertion"]
+        assert saved_rel.startswith("maps/depth_tags/")
+        assert ".." not in saved_rel
+        assert (ref_lib / saved_rel).is_file()
+        assert not (ref_lib / "maps" / "evil_sha_insertion.png").exists()

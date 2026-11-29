@@ -275,9 +275,7 @@ def archive_triage_rejects(
                     sc_orig = sc["original_rel_path"]
                     if sc_orig in moved_sidecar_srcs:
                         continue
-                    moved, _missing = _move_rel_file(
-                        resolved_ref, sc_orig, sc["archived_rel_path"]
-                    )
+                    moved, _missing = _move_rel_file(resolved_ref, sc_orig, sc["archived_rel_path"])
                     sc["moved"] = moved
                     if moved:
                         sidecars_moved += 1

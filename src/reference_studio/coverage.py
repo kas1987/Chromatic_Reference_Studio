@@ -197,11 +197,7 @@ def _row(
     if general_total == 0 and best_total == 0:
         flags.append("no_reference_plates")
 
-    tagged = {
-        act
-        for act, n in list(shoot_counts.items()) + list(catalog_counts.items())
-        if n > 0
-    }
+    tagged = {act for act, n in list(shoot_counts.items()) + list(catalog_counts.items()) if n > 0}
     untested = sorted(
         act for act in lane_acts if act in CANONICAL_ACTS and act not in tagged and act in targets
     )
@@ -304,9 +300,9 @@ def load_library_coverage(db_path: Path, atlas_root: Path | None) -> list[dict[s
             for r in conn.execute(
                 "SELECT atlas_profile, act_group, COUNT(*) AS c FROM shoot_plates GROUP BY 1, 2"
             ):
-                shoot_counts.setdefault(str(r["atlas_profile"] or ""), {})[
-                    str(r["act_group"])
-                ] = int(r["c"])
+                shoot_counts.setdefault(str(r["atlas_profile"] or ""), {})[str(r["act_group"])] = (
+                    int(r["c"])
+                )
 
         catalog_counts: dict[str, dict[str, int]] = {}
         if _table_exists(conn, "plates"):
@@ -444,7 +440,10 @@ def _suggest_shoot_candidates(
             if any(k in lanes for k in ("high_res_art_nude", "camera_angles", "bust_anatomy")):
                 matched = True
         elif kind == "setting":
-            if token in ("bedroom", "hotel_room") and act_grp in ("body_only", "one_site_penetration"):
+            if token in ("bedroom", "hotel_room") and act_grp in (
+                "body_only",
+                "one_site_penetration",
+            ):
                 matched = True
         elif kind == "styling":
             if "high_res_art_nude" in lanes or "lingerie" in lanes or "bust_anatomy" in lanes:
@@ -455,7 +454,9 @@ def _suggest_shoot_candidates(
         elif kind == "stress":
             if token in ("limb_overlap", "multi_body_depth") and act_grp == "multi_insertion":
                 matched = True
-            elif token == "hands_grip" and ("penis_worship" in lanes or act_grp == "hands_and_feet"):
+            elif token == "hands_grip" and (
+                "penis_worship" in lanes or act_grp == "hands_and_feet"
+            ):
                 matched = True
         elif kind == "visual_act":
             if token in title or token in lanes:
@@ -529,9 +530,15 @@ def generate_coverage_report(
                            SUM(CASE WHEN pose_file != '' THEN 1 ELSE 0 END) AS pose_n,
                            SUM(CASE WHEN depth_file != '' THEN 1 ELSE 0 END) AS depth_n,
                            SUM(CASE WHEN outline_file != '' THEN 1 ELSE 0 END) AS outline_n,
-                           SUM(CASE WHEN catalog_file != '' AND catalog_file IS NOT NULL THEN 1 ELSE 0 END) AS in_catalog,
+                           SUM(
+                               CASE WHEN catalog_file != '' AND catalog_file IS NOT NULL
+                               THEN 1 ELSE 0 END
+                           ) AS in_catalog,
                            SUM(CASE WHEN MIN(width, height) >= 512 THEN 1 ELSE 0 END) AS hires_n,
-                           SUM(CASE WHEN MIN(width, height) > 0 AND MIN(width, height) < 512 THEN 1 ELSE 0 END) AS thumb_n,
+                           SUM(
+                               CASE WHEN MIN(width, height) > 0 AND MIN(width, height) < 512
+                               THEN 1 ELSE 0 END
+                           ) AS thumb_n,
                            COUNT(DISTINCT sha256) AS uniq_sha
                     FROM shoot_plates
                     """
@@ -565,8 +572,14 @@ def generate_coverage_report(
                        SUM(CASE WHEN sp.pose_file != '' THEN 1 ELSE 0 END) AS pose_n,
                        SUM(CASE WHEN sp.depth_file != '' THEN 1 ELSE 0 END) AS depth_n,
                        SUM(CASE WHEN sp.outline_file != '' THEN 1 ELSE 0 END) AS outline_n,
-                       SUM(CASE WHEN MIN(sp.width, sp.height) >= 512 THEN 1 ELSE 0 END) AS hires_n,
-                       SUM(CASE WHEN MIN(sp.width, sp.height) > 0 AND MIN(sp.width, sp.height) < 512 THEN 1 ELSE 0 END) AS thumb_n,
+                       SUM(
+                           CASE WHEN MIN(sp.width, sp.height) >= 512 THEN 1 ELSE 0 END
+                       ) AS hires_n,
+                       SUM(
+                           CASE WHEN MIN(sp.width, sp.height) > 0
+                                AND MIN(sp.width, sp.height) < 512
+                           THEN 1 ELSE 0 END
+                       ) AS thumb_n,
                        MAX(sp.atlas_profile) AS atlas_profile,
                        MIN(MIN(sp.width, sp.height)) AS min_short,
                        MAX(sp.width) AS max_w
@@ -623,9 +636,7 @@ def generate_coverage_report(
         for r in shoots_rows:
             if int(r["indexed_plates"] or 0) > 0:
                 grp = str(r["canonical_act_group"] or "body_only")
-                shoot_albums_by_act[grp].append(
-                    f"`{r['shoot_key']}` ({r['indexed_plates']})"
-                )
+                shoot_albums_by_act[grp].append(f"`{r['shoot_key']}` ({r['indexed_plates']})")
     finally:
         conn.close()
 
@@ -636,48 +647,86 @@ def generate_coverage_report(
     now_str = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
     out_file = output_path or (root / "COVERAGE_EVIDENCE_REPORT.md")
 
+    cat_pose = int(cat_stats["pose_n"] or 0)
+    cat_depth = int(cat_stats["depth_n"] or 0)
+    cat_out = int(cat_stats["outline_n"] or 0)
+    sh_pose = int(shoot_stats["pose_n"] or 0)
+    sh_depth = int(shoot_stats["depth_n"] or 0)
+    sh_out = int(shoot_stats["outline_n"] or 0)
+    sh_hi = int(shoot_stats["hires_n"] or 0)
+    sh_th = int(shoot_stats["thumb_n"] or 0)
+    combined_uniq = cat_total + int(shoot_stats["uniq_sha"] or 0) - overlap_sha
+
     lines: list[str] = [
         "# Reference Library & Shoots Evidence Coverage Report",
         "",
         f"Generated: `{now_str}`  ",
         "Database: `reference_library.db` + `reference_shoots.db`  ",
-        f"Catalog gold minimum: `{blueprint.get('target_min', 3)}`–`{blueprint.get('target_max', 5)}` curated plates per taxonomy slot.",
+        (
+            f"Catalog gold minimum: `{blueprint.get('target_min', 3)}`–"
+            f"`{blueprint.get('target_max', 5)}` curated plates per taxonomy slot."
+        ),
         "",
         "## 1. Executive Inventory & Map Readiness",
         "",
-        "| Collection | Plates | Unique SHA-256 | Pose Maps (DWPose) | Depth Maps (DA3) | Outlines (CPU DoG) |",
+        (
+            "| Collection | Plates | Unique SHA-256 | Pose Maps (DWPose) "
+            "| Depth Maps (DA3) | Outlines (CPU DoG) |"
+        ),
         "|---|---:|---:|---:|---:|---:|",
         (
             f"| Curated `catalog/` | {cat_total} | {int(cat_stats['uniq_sha'] or 0)} | "
-            f"{int(cat_stats['pose_n'] or 0)} ({_pct(int(cat_stats['pose_n'] or 0), cat_total)}) | "
-            f"{int(cat_stats['depth_n'] or 0)} ({_pct(int(cat_stats['depth_n'] or 0), cat_total)}) | "
-            f"{int(cat_stats['outline_n'] or 0)} ({_pct(int(cat_stats['outline_n'] or 0), cat_total)}) |"
+            f"{cat_pose} ({_pct(cat_pose, cat_total)}) | "
+            f"{cat_depth} ({_pct(cat_depth, cat_total)}) | "
+            f"{cat_out} ({_pct(cat_out, cat_total)}) |"
         ),
         (
             f"| Raw/Ingested `shoots/` | {shoot_total} | {int(shoot_stats['uniq_sha'] or 0)} | "
-            f"{int(shoot_stats['pose_n'] or 0)} ({_pct(int(shoot_stats['pose_n'] or 0), shoot_total)}) | "
-            f"{int(shoot_stats['depth_n'] or 0)} ({_pct(int(shoot_stats['depth_n'] or 0), shoot_total)}) | "
-            f"{int(shoot_stats['outline_n'] or 0)} ({_pct(int(shoot_stats['outline_n'] or 0), shoot_total)}) |"
+            f"{sh_pose} ({_pct(sh_pose, shoot_total)}) | "
+            f"{sh_depth} ({_pct(sh_depth, shoot_total)}) | "
+            f"{sh_out} ({_pct(sh_out, shoot_total)}) |"
         ),
         (
-            f"| **Unified `all_media`** | **{combined_total}** | **~{cat_total + int(shoot_stats['uniq_sha'] or 0) - overlap_sha}** | "
-            f"**{int(cat_stats['pose_n'] or 0) + int(shoot_stats['pose_n'] or 0)}** | "
-            f"**{int(cat_stats['depth_n'] or 0) + int(shoot_stats['depth_n'] or 0)}** | "
-            f"**{int(cat_stats['outline_n'] or 0) + int(shoot_stats['outline_n'] or 0)}** |"
+            f"| **Unified `all_media`** | **{combined_total}** | **~{combined_uniq}** | "
+            f"**{cat_pose + sh_pose}** | "
+            f"**{cat_depth + sh_depth}** | "
+            f"**{cat_out + sh_out}** |"
         ),
         "",
-        f"- **SHA-256 catalog/shoot overlap:** `{overlap_sha}` unique files from `shoots/` are already promoted into `catalog/`.",
         (
-            f"- **Blueprint slots met (catalog-only):** `{cov['slots_met']} / {cov['slots_total']} ({_pct(cov['slots_met'], cov['slots_total'])})`."
+            f"- **SHA-256 catalog/shoot overlap:** `{overlap_sha}` unique files from "
+            "`shoots/` are already promoted into `catalog/`."
+        ),
+        (
+            (
+                f"- **Blueprint slots met (catalog-only):** "
+                f"`{cov['slots_met']} / {cov['slots_total']} "
+                f"({_pct(cov['slots_met'], cov['slots_total'])}`."
+            )
             if cov
             else "- Blueprint unavailable."
         ),
-        f"- **Resolution quality gate (`>= 512px` short side):** `{int(shoot_stats['hires_n'] or 0)} / {shoot_total}` shoot plates pass the 512px floor; **`{int(shoot_stats['thumb_n'] or 0)}` plates are `< 512px` thumbnails only** and must be re-scraped at full resolution before catalog promotion or GPU DA3 extraction.",
-        f"- **Untapped high-res shoots backlog:** `{int(shoot_stats['hires_n'] or 0)}` high-res shoot plates have CPU DoG outlines ready (`maps/outline/shoots/`), `{shoot_total - int(shoot_stats['depth_n'] or 0)}` total shoot plates still lack GPU DA3 depth + DWPose pose maps, and shoots currently carry **album-level** `act_group` metadata only (no per-plate `visual_act` / `pose` / `framing` / `lighting` classification yet).",
+        (
+            f"- **Resolution quality gate (`>= 512px` short side):** "
+            f"`{sh_hi} / {shoot_total}` shoot plates pass the 512px floor; "
+            f"**`{sh_th}` plates are `< 512px` thumbnails only** and must be re-scraped "
+            "at full resolution before catalog promotion or GPU DA3 extraction."
+        ),
+        (
+            f"- **Untapped high-res shoots backlog:** `{sh_hi}` high-res shoot plates "
+            "have CPU DoG outlines ready (`maps/outline/shoots/`), "
+            f"`{shoot_total - sh_depth}` total shoot plates still lack GPU DA3 depth + "
+            "DWPose pose maps, and shoots currently carry **album-level** `act_group` "
+            "metadata only (no per-plate `visual_act` / `pose` / `framing` / `lighting` "
+            "classification yet)."
+        ),
         "",
         "### Shoots Album Inventory",
         "",
-        "| Shoot Key | Canonical Act | Plates | Hi-Res (>=512px) | Thumbs (<512px) | Outlines | Pose / Depth | Atlas Link | Max Width | Status |",
+        (
+            "| Shoot Key | Canonical Act | Plates | Hi-Res (>=512px) | Thumbs (<512px) "
+            "| Outlines | Pose / Depth | Atlas Link | Max Width | Status |"
+        ),
         "|---|---|---:|---:|---:|---:|---:|---|---:|---|",
     ]
 
@@ -692,7 +741,8 @@ def generate_coverage_report(
         max_w = int(r["max_w"] or 0)
         lines.append(
             f"| `{r['shoot_key']}` | `{r['canonical_act_group'] or 'unassigned'}` | {ip} | "
-            f"{hi_n} | {th_n} | {o_n}/{ip} | {p_n}/{d_n} | `{atlas}` | {max_w}px | `{r['status']}` |"
+            f"{hi_n} | {th_n} | {o_n}/{ip} | {p_n}/{d_n} | `{atlas}` | "
+            f"{max_w}px | `{r['status']}` |"
         )
 
     lines.extend(
@@ -702,7 +752,10 @@ def generate_coverage_report(
             "",
             "### By Canonical Act Group (7-Bucket Spine)",
             "",
-            "| Act Group | Catalog Plates | Catalog Pose/Depth/Outline | Shoot Plates | Shoots | Available Shoot Sources |",
+            (
+                "| Act Group | Catalog Plates | Catalog Pose/Depth/Outline "
+                "| Shoot Plates | Shoots | Available Shoot Sources |"
+            ),
             "|---|---:|---:|---:|---:|---|",
         ]
     )
@@ -745,13 +798,28 @@ def generate_coverage_report(
             "",
             "**Act Evidence Findings:**",
             f"- **Zero-evidence visual acts (`0/3` in `catalog/`):** {zero_str}.",
-            "- **`solo` (`solo_masturbation`):** check dedicated shoot coverage if scenes need varied framing (`close_up`, `high_angle`, `lying_down`).",
-            "- **`fluid_result`:** check oral-ingestion / facial / squirting raw plates across shoots.",
-            "- **`one_site_penetration`:** check vaginal vs anal penetration balance across raw shoots.",
+            (
+                "- **`solo` (`solo_masturbation`):** check dedicated shoot coverage if scenes "
+                "need varied framing (`close_up`, `high_angle`, `lying_down`)."
+            ),
+            (
+                "- **`fluid_result`:** check oral-ingestion / facial / squirting "
+                "raw plates across shoots."
+            ),
+            (
+                "- **`one_site_penetration`:** check vaginal vs anal penetration "
+                "balance across raw shoots."
+            ),
             "",
-            "## 3. Non-Act Taxonomy Axis Gaps (Poses, Framing, Expressions, Lighting, Settings, Styling, Stress Tests)",
+            (
+                "## 3. Non-Act Taxonomy Axis Gaps "
+                "(Poses, Framing, Expressions, Lighting, Settings, Styling, Stress Tests)"
+            ),
             "",
-            "| Axis Kind | Slots Met | Missing Slots (`0/3`) | Specific Missing Slots | Candidate Existing Shoot Sources |",
+            (
+                "| Axis Kind | Slots Met | Missing Slots (`0/3`) | Specific Missing Slots "
+                "| Candidate Existing Shoot Sources |"
+            ),
             "|---|---:|---:|---|---|",
         ]
     )
@@ -798,7 +866,11 @@ def generate_coverage_report(
             "",
             "## 4. Act-Specific Technical Challenges & Control Map Strategy",
             "",
-            "| Act Group | Default Map Mode | Key Technical Challenge | Why OpenPose Alone Fails | Why Depth (DA3) + Outline (DoG) Are Critical | Krea-2 Bus Guardrail |",
+            (
+                "| Act Group | Default Map Mode | Key Technical Challenge "
+                "| Why OpenPose Alone Fails | Why Depth (DA3) + Outline (DoG) Are Critical "
+                "| Krea-2 Bus Guardrail |"
+            ),
             "|---|---|---|---|---|---|",
         ]
     )
@@ -807,37 +879,58 @@ def generate_coverage_report(
         "body_only": (
             "Full-body silhouette, hip tilt, breast volume",
             "Misses spine arch & ribcage tilt; drops occluded limb behind hair/sheets",
-            "DA3 separates FG limbs from bed/backdrop; DoG preserves shoulder/breast/hip silhouette lines",
+            (
+                "DA3 separates FG limbs from bed/backdrop; "
+                "DoG preserves shoulder/breast/hip silhouette lines"
+            ),
         ),
         "solo": (
             "Self-touch reach + finger placement on vulva/breasts",
             "Hand keypoints jitter/collapse when fingers touch thighs or pelvic plane",
-            "3-Plane Depth FG isolates forearm/wrist distance from pelvis; DoG keeps finger/thigh edges crisp",
+            (
+                "3-Plane Depth FG isolates forearm/wrist distance from pelvis; "
+                "DoG keeps finger/thigh edges crisp"
+            ),
         ),
         "oral": (
             "Mouth/lip lock + dual-hand grip occlusion + head angle",
             "2D stick skeletons hallucinate or swap partner hip/head points in tight close-ups",
-            "DA3 resolves nose/lips vs shaft/hands depth separation; DoG outlines preserve jaw contour & finger wrap",
+            (
+                "DA3 resolves nose/lips vs shaft/hands depth separation; "
+                "DoG outlines preserve jaw contour & finger wrap"
+            ),
         ),
         "hands_and_feet": (
             "Digit anatomy, toes/soles, titjob cleavage-to-shaft wrap",
             "Wrist/ankle keypoints lack toe curvature and finger-around-shaft contact geometry",
-            "Foreground DoG edges lock finger & toe boundaries; DA3 keeps palm/breast depth ahead of torso",
+            (
+                "Foreground DoG edges lock finger & toe boundaries; "
+                "DA3 keeps palm/breast depth ahead of torso"
+            ),
         ),
         "one_site_penetration": (
             "Pelvic junction lock, arched spine, foreground thigh occlusion",
             "Partner pelvis overlap drops hip/knee confidence on camera-far side",
-            "DA3 encodes near thigh (FG) vs joined pelvis (MG) vs torso/bed (BG); DoG preserves spinal arch",
+            (
+                "DA3 encodes near thigh (FG) vs joined pelvis (MG) vs torso/bed (BG); "
+                "DoG preserves spinal arch"
+            ),
         ),
         "multi_insertion": (
             "3–4 overlapping bodies, stacked entries, limb entanglement",
             "DWPose frequently merges or swaps limbs across adjacent performers (body soup)",
-            "DA3 (`midground` stack + `underlay 0.35`) is mandatory to un-merge layered bodies; DoG gives limb edges",
+            (
+                "DA3 (`midground` stack + `underlay 0.35`) is mandatory to un-merge layered "
+                "bodies; DoG gives limb edges"
+            ),
         ),
         "fluid_result": (
             "Open mouth / eye squint / targeted fluid landing surface",
             "Close-up face + off-frame partner yields incomplete skeleton or zero pose detection",
-            "Depth FG pins tilted chin/cheek/vulva landing plane while keeping eye/mouth outline clear for expression",
+            (
+                "Depth FG pins tilted chin/cheek/vulva landing plane while keeping "
+                "eye/mouth outline clear for expression"
+            ),
         ),
     }
 
@@ -849,9 +942,7 @@ def generate_coverage_report(
             f"`{guide['default_depth_plane']}`)"
         )
         bus = guide["bus_guidance"]
-        lines.append(
-            f"| `{act}` | {mode_str} | {tech} | {fail_pose} | {depth_outline} | {bus} |"
-        )
+        lines.append(f"| `{act}` | {mode_str} | {tech} | {fail_pose} | {depth_outline} | {bus} |")
 
     lines.extend(
         [
@@ -859,13 +950,31 @@ def generate_coverage_report(
             "## 5. Prioritized Evidence & Map Completion Plan",
             "",
             "1. **Tier 1 — Re-scrape Thumbnail-Only Albums & Promote High-Res Shoots:**",
-            "   - Re-scrape thumbnail-only (`< 512px` short-side) albums at full resolution before catalog promotion or GPU DA3 extraction.",
-            "   - Classify missing non-act axes (`pose`, `lighting`, `expression`) when LM Studio holds GPU.",
-            "2. **Tier 2 — Batch GPU Sidecar Extraction (`maps/depth/shoots` + `maps/pose/shoots` on Hi-Res Only):**",
-            f"   - {int(shoot_stats['outline_n'] or 0)} / {shoot_total} shoot plates have CPU soft-edge outlines in `maps/outline/shoots/`.",
-            "   - Check `python -m chromatic_router status` before running GPU DA3/DWPose extraction on hi-res albums.",
+            (
+                "   - Re-scrape thumbnail-only (`< 512px` short-side) albums at full resolution "
+                "before catalog promotion or GPU DA3 extraction."
+            ),
+            (
+                "   - Classify missing non-act axes (`pose`, `lighting`, `expression`) "
+                "when LM Studio holds GPU."
+            ),
+            (
+                "2. **Tier 2 — Batch GPU Sidecar Extraction "
+                "(`maps/depth/shoots` + `maps/pose/shoots` on Hi-Res Only):**"
+            ),
+            (
+                f"   - {sh_out} / {shoot_total} shoot plates have CPU soft-edge outlines "
+                "in `maps/outline/shoots/`."
+            ),
+            (
+                "   - Check `python -m chromatic_router status` before running GPU "
+                "DA3/DWPose extraction on hi-res albums."
+            ),
             "3. **Tier 3 — Net-New Source Acquisition:**",
-            "   - Acquire missing visual acts, settings, and stress-test slots absent from both `catalog/` and `shoots/`.",
+            (
+                "   - Acquire missing visual acts, settings, and stress-test slots "
+                "absent from both `catalog/` and `shoots/`."
+            ),
             "",
         ]
     )

@@ -14,7 +14,9 @@ from reference_studio import audit, coverage, organize
 from reference_studio.library import ReferenceLibrary
 
 
-def _write_rgb(path: Path, size: tuple[int, int] = (96, 128), color: tuple[int, int, int] = (30, 40, 50)) -> None:
+def _write_rgb(
+    path: Path, size: tuple[int, int] = (96, 128), color: tuple[int, int, int] = (30, 40, 50)
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.new("RGB", size, color).save(path, format="PNG")
 
@@ -129,12 +131,7 @@ def test_organize_reference_library_dry_run_apply_and_cli(tmp_path: Path, capsys
     assert dry["moved_plates"] == 1
     assert plate_path.is_file()
 
-    assert (
-        organize.cli_main(
-            ["--root", str(root), "--apply", "--shoots-db", str(shoots_db)]
-        )
-        == 0
-    )
+    assert organize.cli_main(["--root", str(root), "--apply", "--shoots-db", str(shoots_db)]) == 0
     applied = json.loads(capsys.readouterr().out)
     assert applied["mode"] == "apply"
     assert applied["moved_plates"] == 1
@@ -232,9 +229,7 @@ def test_resolve_atlas_root_load_coverage_and_cli(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
     atlas_root = tmp_path / "atlas_profiles"
-    (atlas_root / "kayden_kross" / "media" / "images" / "lane_review" / "Act").mkdir(
-        parents=True
-    )
+    (atlas_root / "kayden_kross" / "media" / "images" / "lane_review" / "Act").mkdir(parents=True)
     (
         atlas_root / "kayden_kross" / "media" / "images" / "lane_review" / "Act" / "01.jpg"
     ).write_bytes(b"img")
@@ -349,9 +344,7 @@ def test_resolve_atlas_root_load_coverage_and_cli(
     assert by_slug["kayden_kross"]["atlas_lane_review"] is True
     assert by_slug["kayden_kross"]["best_plates"] == 1
     assert by_slug["kayden_kross"]["general_plates"] == 1
-    assert [u["value"] for u in by_slug["kayden_kross"]["untested_lane_uses"]] == [
-        "hands_and_feet"
-    ]
+    assert [u["value"] for u in by_slug["kayden_kross"]["untested_lane_uses"]] == ["hands_and_feet"]
     assert by_slug["staged_only"]["atlas_lane_review"] is False
     assert "no_reference_plates" in by_slug["staged_only"]["flags"]
 

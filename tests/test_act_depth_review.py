@@ -223,7 +223,7 @@ def test_build_act_depth_review_and_cli_build(
 
 
 class _FakeHttpResp(io.BytesIO):
-    def __enter__(self) -> "_FakeHttpResp":
+    def __enter__(self) -> _FakeHttpResp:
         return self
 
     def __exit__(self, *args: object) -> None:

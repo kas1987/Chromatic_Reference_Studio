@@ -18,8 +18,7 @@ from reference_studio.audit import (
 def test_classify_act_verdict_distinguishes_depth_short_skewed_and_overkill() -> None:
     assert _classify_act_verdict(unique_count=250, depth_pct=60.0, top_share_pct=20.0) == "HEALTHY"
     assert (
-        _classify_act_verdict(unique_count=500, depth_pct=20.0, top_share_pct=20.0)
-        == "DEPTH_SHORT"
+        _classify_act_verdict(unique_count=500, depth_pct=20.0, top_share_pct=20.0) == "DEPTH_SHORT"
     )
     assert _classify_act_verdict(unique_count=305, depth_pct=55.0, top_share_pct=44.6) == "SKEWED"
     assert _classify_act_verdict(unique_count=800, depth_pct=60.0, top_share_pct=15.0) == "OVERKILL"

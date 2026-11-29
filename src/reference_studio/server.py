@@ -9,6 +9,7 @@ import inspect
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -95,9 +96,7 @@ def _decode_mask_png(payload: str) -> bytes | None:
 
 def _atomic_write_bytes(dest: Path, raw: bytes) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        dir=dest.parent, prefix=f".tmp_{dest.stem}_", suffix=".png"
-    )
+    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".tmp_{dest.stem}_", suffix=".png")
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -206,8 +205,7 @@ def _build_ui_html() -> str:
         f'<button type="button" class="chip" data-angle="{a}">{a}</button>' for a in CAMERA_ANGLES
     )
     qual_buttons = "\n".join(
-        f'<button type="button" class="chip" data-quality="{q}">{q}</button>'
-        for q in QUALITY_TIERS
+        f'<button type="button" class="chip" data-quality="{q}">{q}</button>' for q in QUALITY_TIERS
     )
     sec_buttons = "\n".join(
         f'<button type="button" class="chip" data-sec-act="{a}">{a}</button>'
@@ -288,7 +286,6 @@ def create_app(
 
     routes = web.RouteTableDef()
     coverage_html_path = WEB_DIR / "profile_coverage.html"
-    review_html_path = WEB_DIR / "act_depth_review.html"
 
     @routes.get("/")
     async def index(request: web.Request) -> web.Response:
@@ -313,84 +310,6 @@ def create_app(
         except ModuleNotFoundError:
             profiles = []
         return web.json_response({"profiles": profiles}, status=200)
-
-    @routes.get("/review")
-    async def review_page(request: web.Request) -> web.Response:
-        del request
-        if not review_html_path.is_file():
-            return web.json_response({"error": "act_depth_review.html not found"}, status=404)
-        return web.Response(
-            text=review_html_path.read_text(encoding="utf-8"),
-            content_type="text/html",
-        )
-
-    @routes.get("/api/albums")
-    async def get_albums(request: web.Request) -> web.Response:
-        del request
-        albums = await asyncio.to_thread(lib.load_review_albums)
-        return web.json_response({"albums": albums}, status=200)
-
-    @routes.get("/api/review/plates")
-    async def get_review_plates(request: web.Request) -> web.Response:
-        act = str(request.query.get("act") or "").strip()
-        shoot = str(request.query.get("shoot") or "").strip()
-        flag = str(request.query.get("flag") or "").strip()
-        try:
-            offset = max(0, int(request.query.get("offset") or 0))
-            limit = max(1, min(500, int(request.query.get("limit") or 24)))
-        except ValueError:
-            return web.json_response({"error": "Invalid limit/offset"}, status=400)
-        rows = await asyncio.to_thread(lib.load_review_plates, act=act, shoot=shoot, flag=flag)
-        return web.json_response(
-            {"total": len(rows), "offset": offset, "plates": rows[offset : offset + limit]},
-            status=200,
-        )
-
-    @routes.get("/media")
-    async def get_review_media(request: web.Request) -> web.Response:
-        rel = str(request.query.get("rel") or "").strip()
-        if not rel:
-            return web.json_response({"error": "Missing 'rel' query parameter"}, status=400)
-        try:
-            target = lib.resolve_media_path(rel)
-        except (PathTraversalError, FileNotFoundError, ValueError) as exc:
-            if isinstance(exc, FileNotFoundError):
-                return web.json_response({"error": "not found"}, status=404)
-            return error_response_for(exc)
-        if target.suffix.lower() not in ALLOWED_IMAGE_EXTENSIONS:
-            return web.json_response({"error": "Unsupported image extension"}, status=403)
-        return web.FileResponse(target)
-
-    @routes.post("/api/correction")
-    async def post_review_correction(request: web.Request) -> web.Response:
-        if not is_loopback_remote(getattr(request, "remote", None)):
-            return web.json_response({"error": "Loopback clients only"}, status=403)
-        body, err = await parse_json_object(request, allow_empty=False)
-        if err is not None:
-            return err
-        assert body is not None
-        try:
-            saved = await asyncio.to_thread(lib.save_review_correction, body)
-        except ValueError as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-        return web.json_response({"saved": saved}, status=200)
-
-    @routes.post("/api/corrections")
-    async def post_review_corrections(request: web.Request) -> web.Response:
-        if not is_loopback_remote(getattr(request, "remote", None)):
-            return web.json_response({"error": "Loopback clients only"}, status=403)
-        body, err = await parse_json_object(request, allow_empty=False)
-        if err is not None:
-            return err
-        assert body is not None
-        items = body.get("corrections")
-        if not isinstance(items, list):
-            return web.json_response({"error": "corrections list is required"}, status=400)
-        try:
-            saved = await asyncio.to_thread(lib.save_review_corrections, items)
-        except ValueError as exc:
-            return web.json_response({"error": str(exc)}, status=400)
-        return web.json_response({"saved": saved}, status=200)
 
     @routes.post("/api/promote-anchor")
     async def post_promote_anchor(request: web.Request) -> web.Response:
@@ -577,7 +496,7 @@ def create_app(
                 where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
                 sql = f"""
                     WITH unified AS (
-                        {' UNION ALL '.join(union_parts)}
+                        {" UNION ALL ".join(union_parts)}
                     )
                     SELECT u.id, u.source_table, u.shoot_key, u.act_group,
                            u.visual_act, u.plate_file, u.pose_file, u.depth_file,
@@ -682,15 +601,12 @@ def create_app(
             sec_list = raw_sec
         else:
             sec_list = []
-        clean_sec = [
-            str(s).strip()
-            for s in sec_list
-            if str(s).strip() in SECONDARY_ACT_OPTIONS
-        ]
+        clean_sec = [str(s).strip() for s in sec_list if str(s).strip() in SECONDARY_ACT_OPTIONS]
         sec_str_payload = json.dumps(sorted(set(clean_sec)))
 
-        stem = (sha256[:12] if sha256 else plate_id.replace(":", "_").replace("/", "_"))[:24]
-        masks_dir = resolved_ref / "maps" / "depth_tags"
+        raw_stem = sha256[:12] if sha256 else plate_id
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_stem).strip("._-")[:24] or "plate"
+        masks_dir = (resolved_ref / "maps" / "depth_tags").resolve()
         saved_masks: dict[str, str] = {}
 
         def _save_and_upsert() -> tuple[dict[str, Any], str]:
@@ -710,9 +626,7 @@ def create_app(
                     sec_str_payload
                     if has_sec_field
                     else (
-                        str(existing["confirmed_secondary_acts_json"] or "[]")
-                        if existing
-                        else "[]"
+                        str(existing["confirmed_secondary_acts_json"] or "[]") if existing else "[]"
                     )
                 )
 
@@ -724,6 +638,7 @@ def create_app(
                     ("avoid_mask_data_url", "avoid", "avoid_mask_file"),
                 ):
                     old_rel = str(existing[col] or "").strip() if existing else ""
+                    mask_target, _ = validate_relative_path(f"{stem}_{suffix}.png", masks_dir)
                     if key in body:
                         payload = str(body.get(key) or "").strip()
                         if payload:
@@ -731,7 +646,7 @@ def create_app(
                             if png_bytes is None:
                                 raise ValueError(f"Invalid PNG data URL for {key}")
                             rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
-                            _atomic_write_bytes(masks_dir / f"{stem}_{suffix}.png", png_bytes)
+                            _atomic_write_bytes(mask_target, png_bytes)
                             saved_masks[suffix] = rel_mask
                             final_masks[suffix] = rel_mask
                         else:
@@ -743,13 +658,11 @@ def create_app(
                                     stale_p.unlink(missing_ok=True)
                                 except (PathTraversalError, OSError):
                                     pass
-                            (masks_dir / f"{stem}_{suffix}.png").unlink(missing_ok=True)
+                            mask_target.unlink(missing_ok=True)
                     else:
                         final_masks[suffix] = old_rel
 
-                old_locked = (
-                    str(existing["locked_export_file"] or "").strip() if existing else ""
-                )
+                old_locked = str(existing["locked_export_file"] or "").strip() if existing else ""
                 if review_status == "locked":
                     locked_export_file = _materialize_user_reviewed_link(
                         resolved_ref,
@@ -770,9 +683,7 @@ def create_app(
                     except (PathTraversalError, OSError):
                         pass
 
-                confidence_tier = (
-                    "locked_human" if review_status == "locked" else "verified_cpu"
-                )
+                confidence_tier = "locked_human" if review_status == "locked" else "verified_cpu"
                 conn.execute(
                     """
                     INSERT INTO plate_depth_tags (

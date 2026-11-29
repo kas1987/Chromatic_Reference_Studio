@@ -182,7 +182,9 @@ def _load_default_lora_entries(loras_root: Path | None = None) -> list[tuple[str
     entries: list[tuple[str, str]] = []
     rly_root = root / "Krea2" / "characters" / "RLY_Thot"
     if rly_root.is_dir():
-        for folder in sorted((p for p in rly_root.iterdir() if p.is_dir()), key=lambda p: p.name.lower()):
+        for folder in sorted(
+            (p for p in rly_root.iterdir() if p.is_dir()), key=lambda p: p.name.lower()
+        ):
             weights = sorted(folder.glob("*.safetensors"))
             if not weights:
                 continue
@@ -373,11 +375,7 @@ def _format_markdown(report: dict[str, Any]) -> str:
         ]
     )
     for ap in report["atlas_profiles"]:
-        status = (
-            "Active coverage"
-            if ap["unique_sha"] > 0
-            else "**0 plates in reference library**"
-        )
+        status = "Active coverage" if ap["unique_sha"] > 0 else "**0 plates in reference library**"
         lines.append(f"| `{ap['slug']}` | {ap['unique_sha']} | {status} |")
 
     lines.extend(
@@ -417,11 +415,7 @@ def run_metadata_atlas_audit(
         if atlas_profiles is not None
         else _load_default_atlas_profiles(atlas_root)
     )
-    lora_list = (
-        list(lora_entries)
-        if lora_entries is not None
-        else _load_default_lora_entries()
-    )
+    lora_list = list(lora_entries) if lora_entries is not None else _load_default_lora_entries()
 
     atlas_map: dict[str, str] = {}
     for slug, char_name in atlas_list:
@@ -449,8 +443,7 @@ def run_metadata_atlas_audit(
         depth_tagged_ids: set[str] = set()
         if _table_exists(conn, "plate_depth_tags"):
             depth_tagged_ids = {
-                str(r["plate_id"])
-                for r in conn.execute("SELECT plate_id FROM plate_depth_tags")
+                str(r["plate_id"]) for r in conn.execute("SELECT plate_id FROM plate_depth_tags")
             }
 
         raw_records: list[dict[str, Any]] = []
@@ -549,9 +542,7 @@ def run_metadata_atlas_audit(
             "WHERE COALESCE(cpu_triage_flag, 'keep') NOT LIKE 'archived_%'"
         ).fetchall()
         stale_ids = [
-            (str(r["plate_id"]),)
-            for r in existing_non_arch
-            if str(r["plate_id"]) not in active_ids
+            (str(r["plate_id"]),) for r in existing_non_arch if str(r["plate_id"]) not in active_ids
         ]
         if stale_ids:
             conn.executemany("DELETE FROM plate_metadata_audit WHERE plate_id = ?", stale_ids)
@@ -664,14 +655,16 @@ def run_metadata_atlas_audit(
 
     atlas_linked_sha = sum(1 for it in items if it["atlas_linked"])
     lora_linked_sha = sum(1 for it in items if it["lora_linked"])
-    unlinked_prof_sha = sum(
-        1 for it in items if it["resolved_profile"] and not it["atlas_linked"]
-    )
+    unlinked_prof_sha = sum(1 for it in items if it["resolved_profile"] and not it["atlas_linked"])
     unattributed_sha = sum(1 for it in items if not it["resolved_profile"])
     multi_use_sha = sum(1 for it in items if it["is_multi_use"])
 
     report: dict[str, Any] = {
         "schema_version": "1.0.0",
+        "written_by": "reference_studio.audit",
+        "source_evidence": str(resolved_db),
+        "confidence_tier": "verified_cpu",
+        "supersedes_id": None,
         "generated_at": now_iso,
         "db_path": str(resolved_db),
         "summary": {

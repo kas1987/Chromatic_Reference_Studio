@@ -215,9 +215,7 @@ def _load_storyboard_beats(
             continue
         out[stem] = {
             "beat_id": str(shot.get("beat_id", "")),
-            "surface_stage": str(
-                shot.get("surface_layer") or shot.get("surface_stage") or ""
-            ),
+            "surface_stage": str(shot.get("surface_layer") or shot.get("surface_stage") or ""),
             "action": str(shot.get("action", "")),
         }
     return out
@@ -290,9 +288,7 @@ def load_shoot_plates(
             if raw_act in CANONICAL_ACTS
             else (normalize_act_bucket(raw_act, tags) or "body_only")
         )
-        lanes, _title, lane_tags = _load_arc_lanes(
-            shoot_key, storyboard_root=storyboard_root
-        )
+        lanes, _title, lane_tags = _load_arc_lanes(shoot_key, storyboard_root=storyboard_root)
         all_tags = sorted(set(tags + lane_tags))
 
         raw_abs = ""
@@ -419,7 +415,13 @@ def apply_cohort_outliers(records: list[PlateRecord]) -> None:
             if e is not None:
                 outline_edge.append((rec, e))
 
-        def _zscore(items: list[tuple[PlateRecord, float]], flag_low: str, flag_high: str) -> None:
+        def _zscore(
+            items: list[tuple[PlateRecord, float]],
+            flag_low: str,
+            flag_high: str,
+            *,
+            act_name: str = act,
+        ) -> None:
             if len(items) < 5:
                 return
             vals = [v for _, v in items]
@@ -429,7 +431,7 @@ def apply_cohort_outliers(records: list[PlateRecord]) -> None:
                 return
             for rec, v in items:
                 z = (v - mu) / sigma
-                rec.metrics.setdefault("cohort", {})[f"{act}_z"] = round(z, 3)
+                rec.metrics.setdefault("cohort", {})[f"{act_name}_z"] = round(z, 3)
                 if z <= -2.0 and flag_low not in rec.flags:
                     rec.flags.append(flag_low)
                 elif z >= 2.0 and flag_high not in rec.flags:
@@ -465,9 +467,7 @@ def build_album_uniqueness(records: list[PlateRecord]) -> dict[str, dict[str, An
     out: dict[str, dict[str, Any]] = {}
     for shoot_key in all_shoots:
         tokens = sorted(
-            set(shoot_lanes.get(shoot_key, []))
-            | shoot_tags[shoot_key]
-            | shoot_visual[shoot_key]
+            set(shoot_lanes.get(shoot_key, [])) | shoot_tags[shoot_key] | shoot_visual[shoot_key]
         )
         if not tokens:
             out[shoot_key] = {
@@ -602,7 +602,9 @@ def render_act_depth_sheet(
 
     for r_idx, rec in enumerate(picked):
         oy = pad + r_idx * (th + hh + pad)
-        header = f"{rec.shoot_key} · {rec.record_id.split('/')[-1]} | {','.join(rec.flags[:3]) or 'ok'}"
+        header = (
+            f"{rec.shoot_key} · {rec.record_id.split('/')[-1]} | {','.join(rec.flags[:3]) or 'ok'}"
+        )
         panels: list[tuple[str, Path | None]] = [
             ("Plate", Path(rec.paths["raw"]) if rec.paths.get("raw") else None),
             ("Depth", base / rec.paths["depth"] if rec.paths.get("depth") else None),
@@ -671,9 +673,7 @@ def _album_summary_rows(
                 "shoot_key": shoot_key,
                 "plate_count": len(plates),
                 "primary_act_group": (
-                    max(act_counts.items(), key=lambda kv: kv[1])[0]
-                    if act_counts
-                    else "body_only"
+                    max(act_counts.items(), key=lambda kv: kv[1])[0] if act_counts else "body_only"
                 ),
                 "act_mix": dict(act_counts),
                 "missing_depth_pct": round(100.0 * missing_depth / max(1, len(plates)), 1),
@@ -686,9 +686,7 @@ def _album_summary_rows(
                 "human_review": {"album_notes": None, "depth_pipeline": None},
             }
         )
-    rows.sort(
-        key=lambda r: (-float(r["uniqueness"].get("uniqueness_score", 0)), r["shoot_key"])
-    )
+    rows.sort(key=lambda r: (-float(r["uniqueness"].get("uniqueness_score", 0)), r["shoot_key"]))
     return rows
 
 
@@ -717,9 +715,7 @@ def build_act_depth_review(
     apply_cohort_outliers(records)
     album_meta = build_album_uniqueness(records)
 
-    plate_rows = records_to_jsonl_rows(
-        records, album_meta=album_meta, written_by=written_by
-    )
+    plate_rows = records_to_jsonl_rows(records, album_meta=album_meta, written_by=written_by)
     album_rows = _album_summary_rows(records, album_meta)
     _write_jsonl(dest / "act_depth_plates.jsonl", plate_rows)
     _write_jsonl(dest / "act_depth_albums.jsonl", album_rows)
@@ -758,9 +754,7 @@ def build_act_depth_review(
         "elapsed_s": round(time.perf_counter() - t0, 2),
         "out_dir": str(dest),
     }
-    (dest / "act_depth_summary.json").write_text(
-        json.dumps(summary, indent=2), encoding="utf-8"
-    )
+    (dest / "act_depth_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
 
@@ -936,9 +930,7 @@ class SidecarExtractorSession:
             return
 
         try:
-            model_name = _pick_da3_model_name(
-                folder_paths.get_filename_list("geometry_estimation")
-            )
+            model_name = _pick_da3_model_name(folder_paths.get_filename_list("geometry_estimation"))
             if model_name is None:
                 return
             loaded = nodes_da3.LoadDA3Model.execute(model_name, "default")
@@ -964,9 +956,7 @@ class SidecarExtractorSession:
             norm = self._da3_preprocess.normalize_depth_v2_style(depth[0], sky_0)
             if self._torch is None or not isinstance(norm, self._torch.Tensor):
                 return None
-            arr = (
-                norm.detach().float().clamp(0.0, 1.0).cpu().numpy() * 255.0
-            ).astype(np.uint8)
+            arr = (norm.detach().float().clamp(0.0, 1.0).cpu().numpy() * 255.0).astype(np.uint8)
             return Image.fromarray(arr, mode="L")
         except Exception:
             return None
@@ -1061,20 +1051,14 @@ class SidecarExtractorSession:
 
         da3_depth = self._run_da3(src_img)
         self._ensure_aux()
-        aux_pose, self._dw_instance = self._run_cached_aux(
-            self._dw_cls, self._dw_instance, src_img
-        )
+        aux_pose, self._dw_instance = self._run_cached_aux(self._dw_cls, self._dw_instance, src_img)
         aux_depth: Image.Image | None = None
         if da3_depth is None:
             aux_depth, self._depth_instance = self._run_cached_aux(
                 self._depth_cls, self._depth_instance, src_img
             )
 
-        pose_img = (
-            aux_pose
-            if aux_pose is not None
-            else generate_outline_image(src_img, size=512)
-        )
+        pose_img = aux_pose if aux_pose is not None else generate_outline_image(src_img, size=512)
         if da3_depth is not None:
             depth_img = da3_depth
         elif aux_depth is not None:
@@ -1335,10 +1319,7 @@ def mount_act_depth_routes(
 
     async def get_image(request: web.Request) -> web.Response:
         rel = str(
-            request.query.get("rel")
-            or request.query.get("file")
-            or request.query.get("path")
-            or ""
+            request.query.get("rel") or request.query.get("file") or request.query.get("path") or ""
         ).strip()
         if not rel:
             return web.json_response({"error": "Missing 'rel' query parameter"}, status=400)
@@ -1481,7 +1462,10 @@ def cli_main(argv: list[str] | None = None) -> int:
     fill_p.add_argument(
         "--allow-offline-router",
         action="store_true",
-        help="Allow CPU fallback if Chromatic_Router is unreachable (still blocks lmstudio/ollama/mixed).",
+        help=(
+            "Allow CPU fallback if Chromatic_Router is unreachable "
+            "(still blocks lmstudio/ollama/mixed)."
+        ),
     )
     fill_p.add_argument(
         "--use-comfy-venv",

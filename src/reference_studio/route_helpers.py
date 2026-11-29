@@ -56,9 +56,7 @@ async def parse_json_object(
 
     body = ensure_json_dict(raw_json)
     if not body:
-        return None, web.json_response(
-            {"error": "Request body must be a JSON object."}, status=400
-        )
+        return None, web.json_response({"error": "Request body must be a JSON object."}, status=400)
     return body, None
 
 

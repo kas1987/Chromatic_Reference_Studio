@@ -192,13 +192,9 @@ class ReferenceLibrary:
             }
             for col_name, col_def in _MIGRATION_COLUMNS:
                 if col_name not in existing_tags:
-                    active.execute(
-                        f"ALTER TABLE plate_depth_tags ADD COLUMN {col_name} {col_def}"
-                    )
+                    active.execute(f"ALTER TABLE plate_depth_tags ADD COLUMN {col_name} {col_def}")
                     existing_tags.add(col_name)
-            if {"act_site", "depth_level", "quality_tier", "review_status"}.issubset(
-                existing_tags
-            ):
+            if {"act_site", "depth_level", "quality_tier", "review_status"}.issubset(existing_tags):
                 active.execute(
                     "CREATE INDEX IF NOT EXISTS idx_depth_tags_query "
                     "ON plate_depth_tags(act_site, depth_level, quality_tier, review_status)"
@@ -462,8 +458,7 @@ class ReferenceLibrary:
         catalog = self._review_catalog()
         normalized = [self._normalize_review_card(body, catalog) for body in corrections]
         shoots = {
-            str((catalog.get(row["record_id"]) or {}).get("shoot_key") or "")
-            for row in normalized
+            str((catalog.get(row["record_id"]) or {}).get("shoot_key") or "") for row in normalized
         }
         if len(shoots) > 1:
             raise ValueError("corrections must belong to one album")
@@ -534,7 +529,9 @@ class ReferenceLibrary:
             "depth_verdict": str(body.get("depth_verdict") or "").strip() or None,
             "outline_verdict": str(body.get("outline_verdict") or "").strip() or None,
             "notes": str(body.get("notes") or "").strip() or None,
-            "clear": _review_card_is_clear(act, fluid, depth, disposition, site, scale, sources, amount),
+            "clear": _review_card_is_clear(
+                act, fluid, depth, disposition, site, scale, sources, amount
+            ),
         }
 
     @staticmethod
@@ -655,7 +652,9 @@ class ReferenceLibrary:
         )
         return merged
 
-    def _saved_review_row(self, record_id: str, card: dict[str, Any], saved_at: str) -> dict[str, Any]:
+    def _saved_review_row(
+        self, record_id: str, card: dict[str, Any], saved_at: str
+    ) -> dict[str, Any]:
         return {
             "schema": "chromatic.act_depth_correction.v1",
             "written_by": "human_review",
@@ -875,9 +874,7 @@ class ReferenceLibrary:
             while (
                 conn.execute("SELECT 1 FROM plates WHERE id = ?", (anchor_id,)).fetchone()
                 is not None
-                or conn.execute(
-                    "SELECT 1 FROM plates WHERE canonical_slug = ?", (slug,)
-                ).fetchone()
+                or conn.execute("SELECT 1 FROM plates WHERE canonical_slug = ?", (slug,)).fetchone()
                 is not None
             ):
                 suffix += 1

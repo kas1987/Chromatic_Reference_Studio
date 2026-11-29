@@ -28,8 +28,7 @@ def _seed_library(tmp_path: Path) -> ReferenceLibrary:
     Image.new("RGB", (64, 64), (160, 80, 90)).save(img_path, format="JPEG")
 
     (review_dir / "act_depth_albums.jsonl").write_text(
-        json.dumps({"shoot_key": "s_alpha", "plate_count": 1, "primary_act_group": "oral"})
-        + "\n",
+        json.dumps({"shoot_key": "s_alpha", "plate_count": 1, "primary_act_group": "oral"}) + "\n",
         encoding="utf-8",
     )
     (review_dir / "act_depth_plates.jsonl").write_text(
@@ -341,14 +340,13 @@ def test_wal_projection_preserves_locked_tags_and_archive_log(tmp_path: Path) ->
 
     with lib.connect() as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
-        groups = [
-            r[0] for r in conn.execute("SELECT act_group FROM act_groups ORDER BY act_group")
-        ]
+        groups = [r[0] for r in conn.execute("SELECT act_group FROM act_groups ORDER BY act_group")]
         assert set(groups) == set(CANONICAL_ACTS)
         assert "selfie_pov" not in groups
         assert (
-            conn.execute("SELECT COUNT(*) FROM plate_depth_tags WHERE review_status='locked'")
-            .fetchone()[0]
+            conn.execute(
+                "SELECT COUNT(*) FROM plate_depth_tags WHERE review_status='locked'"
+            ).fetchone()[0]
             == 1
         )
         assert conn.execute("SELECT COUNT(*) FROM archived_plates_log").fetchone()[0] == 1

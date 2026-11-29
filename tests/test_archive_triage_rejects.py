@@ -220,9 +220,7 @@ def test_dry_run_and_apply_and_restore_round_trip(tmp_path: Path) -> None:
     assert not (tmp_path / "maps/blur_depth.png").exists()
     assert (tmp_path / "archive/test_batch/low_sharpness/maps/blur_depth.png").is_file()
     assert not (tmp_path / "shoots/s1/plates/002_dup.jpg").exists()
-    assert (
-        tmp_path / "archive/test_batch/near_dup_burst/shoots/s1/plates/002_dup.jpg"
-    ).is_file()
+    assert (tmp_path / "archive/test_batch/near_dup_burst/shoots/s1/plates/002_dup.jpg").is_file()
     assert (tmp_path / "shoots/s1/plates/004_locked.jpg").is_file()
 
     manifest_file = Path(applied["manifest_path"])
