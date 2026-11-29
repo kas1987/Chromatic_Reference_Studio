@@ -58,3 +58,6 @@ tmp/
 *.pth
 *.onnx
 **/preview-shots/
+
+# Scraped / harvested third-party taxonomy data stays local
+data/
