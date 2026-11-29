@@ -1,0 +1,146 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Quiet Rig chrome. Utility classes stay in the HTML; this file owns tokens and the studio bar. */
+:root {
+  color-scheme: dark;
+  --qr-bg: #111318;
+  --qr-surface: #181b22;
+  --qr-raised: #20242e;
+  --qr-hover: #262b38;
+  --qr-border: #2a3040;
+  --qr-ink: #eef1f8;
+  --qr-muted: #949db8;
+  --qr-subtle: #69738c;
+  --qr-accent: #38bdf8;
+  --bg-app: 17 19 24;
+  --surface: 24 27 34;
+  --surface-raised: 32 36 46;
+  --surface-overlay: 24 27 34;
+  --content: 238 241 248;
+  --content-muted: 148 157 184;
+  --content-subtle: 105 115 140;
+  --border: 42 48 64;
+  --border-strong: 58 66 88;
+  --accent: 56 189 248;
+  --right: 320px;
+  --dock: 148px;
+}
+html, body {
+  margin: 0;
+  background: var(--qr-bg);
+  color: var(--qr-ink);
+  font-family: "DM Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  line-height: 1.45;
+}
+body:has(.studio-shell) {
+  height: 100%;
+  overflow: hidden;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .35; cursor: default; }
+input:not([type=checkbox]), select, textarea {
+  background: var(--qr-raised);
+  border: 1px solid var(--qr-border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--qr-accent);
+  outline: none;
+}
+.studio-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  padding: 10px 12px 12px;
+  gap: 10px;
+  background: var(--qr-bg);
+}
+.qr-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 12px;
+  background: var(--qr-surface);
+  border: 1px solid var(--qr-border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.qr-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--qr-ink);
+  letter-spacing: -0.01em;
+}
+.qr-brand-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--qr-accent);
+}
+.qr-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.qr-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--qr-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.qr-nav-pill:hover {
+  background: var(--qr-raised);
+  border-color: var(--qr-border);
+  color: var(--qr-ink);
+}
+.qr-nav-pill.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--qr-accent);
+  color: var(--qr-accent);
+  font-weight: 600;
+}
+.qr-topbar-export {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--qr-border);
+  background: var(--qr-raised);
+  color: var(--qr-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+.qr-topbar-export:hover {
+  background: var(--qr-hover);
+  border-color: var(--qr-accent);
+}
+.qr-main-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+  height: 100%;
+}
+#library[hidden], #modal[hidden], #tip[hidden], #workspace[hidden] { display: none; }
+[data-page=coverage] [data-nav=coverage], [data-page=tagger] [data-nav=tagger] {
+  background-color: rgb(var(--surface-raised));
+  color: rgb(var(--content));
+}
