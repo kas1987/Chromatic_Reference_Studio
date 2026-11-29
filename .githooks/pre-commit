@@ -24,6 +24,9 @@ log_gate() {
   fi
 }
 
+echo "[gate:pre-commit] no-media (images/media never go to GitHub)..."
+"$PYTHON_BIN" scripts/check_no_media.py --staged || exit 1
+
 echo "[gate:pre-commit] preflight..."
 if "$PYTHON_BIN" scripts/preflight.py; then
   log_gate preflight "--passed"

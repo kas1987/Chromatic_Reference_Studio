@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: No images or media tracked
+        run: python scripts/check_no_media.py --tracked
       - name: Install package and test tools
         run: |
           python -m pip install --upgrade pip ruff

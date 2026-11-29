@@ -7,6 +7,8 @@ set -eu
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
+PUSH_REFS="$(cat)"
+
 if [ -n "${REF_STUDIO_PYTHON:-}" ]; then
   PYTHON_BIN="$REF_STUDIO_PYTHON"
 elif [ -x ".venv/Scripts/python.exe" ]; then
@@ -35,6 +37,9 @@ run_step() {
     exit 1
   fi
 }
+
+echo "[gate:pre-push] no-media (images/media never go to GitHub)..."
+printf '%s\n' "$PUSH_REFS" | "$PYTHON_BIN" scripts/check_no_media.py --pre-push || exit 1
 
 run_step preflight "$PYTHON_BIN" scripts/preflight.py
 run_step contract_tests "$PYTHON_BIN" -m pytest -q \
