@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
+import re
+import shutil
 import sqlite3
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from .acts import CANONICAL_ACTS
-from .path_guard import normalize_relative_posix, validate_relative_path
+from .path_guard import (
+    PathTraversalError,
+    normalize_relative_posix,
+    validate_relative_path,
+)
 from .tagger_query import (
     DepthTaggerFacets,
     DepthTagStats,
@@ -20,6 +31,31 @@ from .tagger_query import (
     load_tagger_facets,
     load_tagger_plates,
 )
+
+ACT_SITES: tuple[str, ...] = (
+    "vaginal_single",
+    "anal_single",
+    "oral_single",
+    "multi_site",
+    "non_penetrative",
+)
+CAMERA_ANGLES: tuple[str, ...] = (
+    "pov",
+    "doggy_rear",
+    "side_profile",
+    "front_missionary",
+    "cowgirl_top",
+    "closeup_macro",
+)
+QUALITY_TIERS: tuple[str, ...] = (
+    "gold_reference",
+    "studio_ok",
+    "lived_in_accurate",
+    "occluded_skip",
+    "reject_bad",
+)
+REVIEW_STATUSES: tuple[str, ...] = ("draft", "review_queue", "locked")
+_MAX_MASK_B64_BYTES = 16 * 1024 * 1024
 
 _DEPTH_TAG_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS plate_depth_tags (
@@ -1346,3 +1382,391 @@ class ReferenceLibrary:
         if not resolved.is_file():
             raise FileNotFoundError(rel)
         return resolved
+
+    @staticmethod
+    def _decode_mask_png(payload: str) -> bytes | None:
+        raw = str(payload or "").strip()
+        if not raw:
+            return None
+        if raw.startswith("data:image"):
+            parts = raw.split(",", 1)
+            if len(parts) != 2:
+                return None
+            raw = parts[1]
+        if len(raw) > _MAX_MASK_B64_BYTES:
+            return None
+        try:
+            blob = base64.b64decode(raw, validate=False)
+            with Image.open(io.BytesIO(blob)) as im:
+                gray = im.convert("L")
+                out = io.BytesIO()
+                gray.save(out, format="PNG")
+                return out.getvalue()
+        except Exception:
+            return None
+
+    @staticmethod
+    def _atomic_write_bytes(dest: Path, raw: bytes) -> None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(
+            dir=dest.parent, prefix=f".tmp_{dest.stem}_", suffix=".png"
+        )
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(raw)
+            os.replace(tmp_path, dest)
+        except Exception:
+            tmp_path.unlink(missing_ok=True)
+            raise
+
+    def materialize_user_reviewed_link(
+        self,
+        plate_file: str,
+        act_site: str,
+        act_group: str,
+        quality_tier: str,
+        stem: str,
+    ) -> str:
+        """Hardlink (or copy) a locked source plate into user_reviewed/<bucket>/."""
+        src_path, _ = validate_relative_path(plate_file, self.ref_lib_root)
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Source plate not found: {plate_file}")
+        if quality_tier == "reject_bad":
+            bucket = "_rejected"
+        else:
+            raw_bucket = (act_site or act_group or "general").strip()
+            bucket = "".join(
+                c if c.isalnum() or c in ("_", "-") else "_" for c in raw_bucket
+            )
+        ext = src_path.suffix.lower() or ".jpg"
+        rel_dest = f"user_reviewed/{bucket}/{stem}{ext}"
+        dest_path, _ = validate_relative_path(rel_dest, self.ref_lib_root)
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        if dest_path.exists():
+            try:
+                if os.path.samefile(src_path, dest_path):
+                    return rel_dest
+            except OSError:
+                pass
+            dest_path.unlink(missing_ok=True)
+        try:
+            os.link(src_path, dest_path)
+        except OSError:
+            shutil.copy2(src_path, dest_path)
+        return rel_dest
+
+    def commit_depth_tag(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Validate a Depth Tagger write, persist masks + row, optionally lock-export."""
+        if not isinstance(body, dict):
+            raise ValueError("tag body must be an object")
+        self.ensure_schema()
+
+        plate_id = str(body.get("plate_id") or "").strip()
+        source_table = str(body.get("source_table") or "shoot_plates").strip()
+        sha256 = str(body.get("sha256") or "").strip()
+        plate_file = normalize_relative_posix(str(body.get("plate_file") or "").strip())
+        if not plate_id or not plate_file:
+            raise ValueError("Missing plate_id or plate_file")
+
+        raw_depth = body.get("depth_level")
+        depth_level: int | None = None
+        if raw_depth is not None and raw_depth != "":
+            try:
+                depth_level = int(raw_depth)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("depth_level must be 1..5") from exc
+            if depth_level < 1 or depth_level > 5:
+                raise ValueError("depth_level must be 1..5")
+
+        act_site = str(body.get("act_site") or "").strip()
+        if act_site and act_site not in ACT_SITES:
+            raise ValueError(f"Invalid act_site {act_site!r}")
+        camera_angle = str(body.get("camera_angle") or "").strip()
+        if camera_angle and camera_angle not in CAMERA_ANGLES:
+            raise ValueError(f"Invalid camera_angle {camera_angle!r}")
+        quality_tier = str(body.get("quality_tier") or "").strip()
+        if quality_tier and quality_tier not in QUALITY_TIERS:
+            raise ValueError(f"Invalid quality_tier {quality_tier!r}")
+        review_status = str(body.get("review_status") or "draft").strip().lower()
+        if review_status not in REVIEW_STATUSES:
+            raise ValueError(f"Invalid review_status {review_status!r}")
+
+        act_group = str(body.get("act_group") or "").strip()
+        notes = str(body.get("notes") or "").strip()
+        raw_anns = body.get("annotations_json", [])
+        anns_str = raw_anns if isinstance(raw_anns, str) else json.dumps(raw_anns)
+        has_sec_field = "confirmed_secondary_acts_json" in body
+        raw_sec = body.get("confirmed_secondary_acts_json", [])
+        if isinstance(raw_sec, str):
+            try:
+                sec_list = json.loads(raw_sec)
+            except json.JSONDecodeError:
+                sec_list = []
+        elif isinstance(raw_sec, list):
+            sec_list = raw_sec
+        else:
+            sec_list = []
+        clean_sec = [
+            str(s).strip() for s in sec_list if str(s).strip() in CANONICAL_ACTS
+        ]
+        sec_str_payload = json.dumps(sorted(set(clean_sec)))
+
+        raw_stem = sha256[:12] if sha256 else plate_id
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_stem).strip("._-")[:24] or "plate"
+        masks_dir = (self.ref_lib_root / "maps" / "depth_tags").resolve()
+        saved_masks: dict[str, str] = {}
+
+        now_iso = datetime.now(UTC).isoformat()
+        with self.connect() as conn:
+            existing = conn.execute(
+                """
+                SELECT plate_id, insertion_mask_file, shaft_mask_file, fluid_mask_file,
+                       avoid_mask_file, locked_export_file,
+                       confirmed_secondary_acts_json, act_group,
+                       fluid_presence, disposition, insertion_site, cast_scale,
+                       fluid_sources, fluid_amount
+                FROM plate_depth_tags
+                WHERE plate_id = ?
+                   OR (COALESCE(plate_file, '') != '' AND plate_file = ?)
+                ORDER BY (plate_id = ?) DESC, updated_at DESC
+                LIMIT 1
+                """,
+                (plate_id, plate_file, plate_id),
+            ).fetchone()
+            target_plate_id = str(existing["plate_id"]) if existing else plate_id
+            sec_str = (
+                sec_str_payload
+                if has_sec_field
+                else (
+                    str(existing["confirmed_secondary_acts_json"] or "[]")
+                    if existing
+                    else "[]"
+                )
+            )
+
+            final_masks: dict[str, str] = {}
+            for key, suffix, col in (
+                ("insertion_mask_data_url", "insertion", "insertion_mask_file"),
+                ("shaft_mask_data_url", "shaft", "shaft_mask_file"),
+                ("fluid_mask_data_url", "fluid", "fluid_mask_file"),
+                ("avoid_mask_data_url", "avoid", "avoid_mask_file"),
+            ):
+                old_rel = str(existing[col] or "").strip() if existing else ""
+                mask_target, _ = validate_relative_path(f"{stem}_{suffix}.png", masks_dir)
+                if key in body:
+                    payload = str(body.get(key) or "").strip()
+                    if payload:
+                        png_bytes = self._decode_mask_png(payload)
+                        if png_bytes is None:
+                            raise ValueError(f"Invalid PNG data URL for {key}")
+                        rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
+                        self._atomic_write_bytes(mask_target, png_bytes)
+                        saved_masks[suffix] = rel_mask
+                        final_masks[suffix] = rel_mask
+                    else:
+                        final_masks[suffix] = ""
+                        if old_rel:
+                            try:
+                                stale_p, _ = validate_relative_path(
+                                    old_rel, self.ref_lib_root
+                                )
+                                stale_p.unlink(missing_ok=True)
+                            except (PathTraversalError, OSError):
+                                pass
+                        mask_target.unlink(missing_ok=True)
+                else:
+                    final_masks[suffix] = old_rel
+
+            old_locked = (
+                str(existing["locked_export_file"] or "").strip() if existing else ""
+            )
+            effective_plate_file = plate_file
+            if review_status == "locked":
+                locked_export_file = self.materialize_user_reviewed_link(
+                    plate_file,
+                    act_site,
+                    act_group,
+                    quality_tier,
+                    stem,
+                )
+            else:
+                locked_export_file = ""
+            if old_locked and old_locked != locked_export_file:
+                try:
+                    stale_link, _ = validate_relative_path(old_locked, self.ref_lib_root)
+                    user_rev_root = (self.ref_lib_root / "user_reviewed").resolve()
+                    if user_rev_root in stale_link.resolve().parents:
+                        stale_link.unlink(missing_ok=True)
+                except (PathTraversalError, OSError):
+                    pass
+
+            confidence_tier = (
+                "locked_human" if review_status == "locked" else "verified_cpu"
+            )
+
+            def _opt_choice(key: str, allowed: frozenset[str]) -> str | None:
+                """None = omitted (keep stored); '' = clear; else validated value."""
+                if key not in body:
+                    return None
+                text = str(body.get(key) or "").strip()
+                if not text:
+                    return ""
+                if text not in allowed:
+                    raise ValueError(f"Invalid {key} {text!r}")
+                return text
+
+            # Human Training Act card fields (Act-Depth vocabulary) on the same ledger.
+            human_act_raw = body.get("human_act", body.get("corrected_act_group", None))
+            human_act: str | None
+            if "human_act" in body or "corrected_act_group" in body:
+                human_act = str(human_act_raw or "").strip()
+                if human_act and human_act not in CANONICAL_ACTS:
+                    raise ValueError(f"Invalid human_act {human_act!r}")
+            else:
+                human_act = None
+            if human_act:
+                act_group = human_act
+
+            fluid_presence = _opt_choice("fluid_presence", _FLUID_PRESENCE)
+            disposition = _opt_choice("disposition", _DISPOSITIONS)
+            insertion_site = _opt_choice("insertion_site", _INSERTION_SITES)
+            cast_scale = _opt_choice("cast_scale", _CAST_SCALES)
+            fluid_sources = _opt_choice("fluid_sources", _FLUID_SOURCES)
+            fluid_amount = _opt_choice("fluid_amount", _FLUID_AMOUNTS)
+
+            def _resolve(val: str | None, col: str) -> str:
+                if val is not None:
+                    return val
+                if existing is not None:
+                    return str(existing[col] or "").strip()
+                return ""
+
+            fluid_presence_v = _resolve(fluid_presence, "fluid_presence")
+            disposition_v = _resolve(disposition, "disposition")
+            insertion_site_v = _resolve(insertion_site, "insertion_site")
+            cast_scale_v = _resolve(cast_scale, "cast_scale")
+            fluid_sources_v = _resolve(fluid_sources, "fluid_sources")
+            fluid_amount_v = _resolve(fluid_amount, "fluid_amount")
+            effective_human = human_act if human_act is not None else (
+                str(existing["act_group"] or "").strip() if existing is not None else act_group
+            )
+
+            if disposition_v:
+                fluid_presence_v = insertion_site_v = cast_scale_v = ""
+                fluid_sources_v = fluid_amount_v = ""
+            elif (
+                effective_human == "fluid_result"
+                and fluid_presence_v
+                and fluid_presence_v != "subject"
+            ):
+                raise ValueError("fluid_result requires fluid presence subject")
+            elif (
+                fluid_presence_v == "subject"
+                and effective_human
+                and effective_human != "fluid_result"
+            ):
+                raise ValueError("fluid presence subject requires fluid_result")
+            if (
+                insertion_site_v
+                and effective_human
+                and effective_human != "one_site_penetration"
+            ):
+                raise ValueError("insertion site applies only to one_site_penetration")
+            if (fluid_sources_v or fluid_amount_v) and fluid_presence_v not in (
+                "visible",
+                "subject",
+                "",
+            ):
+                raise ValueError(
+                    "fluid volume applies only when fluid is visible or the subject"
+                )
+            if bool(fluid_sources_v) != bool(fluid_amount_v):
+                raise ValueError("fluid volume needs both a source count and an amount")
+
+            conn.execute(
+                """
+                INSERT INTO plate_depth_tags (
+                    plate_id, source_table, sha256, plate_file, act_group,
+                    act_site, depth_level, camera_angle, quality_tier, notes,
+                    annotations_json, insertion_mask_file, shaft_mask_file,
+                    fluid_mask_file, avoid_mask_file, review_status,
+                    locked_export_file, confirmed_secondary_acts_json,
+                    fluid_presence, disposition, insertion_site, cast_scale,
+                    fluid_sources, fluid_amount,
+                    written_by, source_evidence, confidence_tier, supersedes_id,
+                    updated_at
+                ) VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?
+                )
+                ON CONFLICT(plate_id) DO UPDATE SET
+                    act_group = excluded.act_group,
+                    act_site = excluded.act_site,
+                    depth_level = excluded.depth_level,
+                    camera_angle = excluded.camera_angle,
+                    quality_tier = excluded.quality_tier,
+                    notes = excluded.notes,
+                    annotations_json = excluded.annotations_json,
+                    insertion_mask_file = excluded.insertion_mask_file,
+                    shaft_mask_file = excluded.shaft_mask_file,
+                    fluid_mask_file = excluded.fluid_mask_file,
+                    avoid_mask_file = excluded.avoid_mask_file,
+                    review_status = excluded.review_status,
+                    locked_export_file = excluded.locked_export_file,
+                    confirmed_secondary_acts_json = excluded.confirmed_secondary_acts_json,
+                    fluid_presence = excluded.fluid_presence,
+                    disposition = excluded.disposition,
+                    insertion_site = excluded.insertion_site,
+                    cast_scale = excluded.cast_scale,
+                    fluid_sources = excluded.fluid_sources,
+                    fluid_amount = excluded.fluid_amount,
+                    written_by = excluded.written_by,
+                    source_evidence = excluded.source_evidence,
+                    confidence_tier = excluded.confidence_tier,
+                    supersedes_id = excluded.supersedes_id,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    target_plate_id,
+                    source_table,
+                    sha256,
+                    effective_plate_file,
+                    act_group,
+                    act_site,
+                    depth_level,
+                    camera_angle,
+                    quality_tier,
+                    notes,
+                    anns_str,
+                    final_masks["insertion"],
+                    final_masks["shaft"],
+                    final_masks["fluid"],
+                    final_masks["avoid"],
+                    review_status,
+                    locked_export_file,
+                    sec_str,
+                    fluid_presence_v,
+                    disposition_v,
+                    insertion_site_v,
+                    cast_scale_v,
+                    fluid_sources_v,
+                    fluid_amount_v,
+                    "human_tagger",
+                    plate_id,
+                    confidence_tier,
+                    plate_id,
+                    now_iso,
+                ),
+            )
+            conn.commit()
+
+        stats = self.depth_tag_stats()
+        return {
+            "ok": True,
+            "plate_id": plate_id,
+            "review_status": review_status,
+            "locked_export_file": locked_export_file,
+            "saved_masks": saved_masks,
+            "stats": stats.as_dict(),
+        }

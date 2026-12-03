@@ -1282,20 +1282,18 @@ def mount_act_depth_routes(
 ) -> None:
     """Mount `/act-depth` UI and Act-Depth Review JSON/image endpoints onto `app`."""
     lib = library if library is not None else ReferenceLibrary()
-    review_html_path = WEB_DIR / "act_depth_review.html"
 
     def _add_route(method: str, path: str, handler: Any) -> None:
         if not already_registered(app.router.routes(), method, path):
             getattr(app.router, f"add_{method.lower()}")(path, handler)
 
     async def act_depth_page(request: web.Request) -> web.Response:
-        del request
-        if not review_html_path.is_file():
-            return web.json_response({"error": "act_depth_review.html not found"}, status=404)
-        return web.Response(
-            text=review_html_path.read_text(encoding="utf-8"),
-            content_type="text/html",
-        )
+        """Depth Tagger is the single HITL home; keep Act-Depth APIs, redirect the UI."""
+        from urllib.parse import urlencode
+
+        params = {str(k): str(v) for k, v in request.query.items()}
+        params["from"] = "act-depth"
+        raise web.HTTPFound(location="/?" + urlencode(params))
 
     async def get_albums(request: web.Request) -> web.Response:
         del request

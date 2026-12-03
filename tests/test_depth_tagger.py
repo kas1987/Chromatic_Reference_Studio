@@ -14,6 +14,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
+from reference_studio.library import PlatePage, ReferenceLibrary
 from reference_studio.server import create_app
 
 
@@ -164,10 +165,11 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
         html_resp = await client.get("/")
         assert html_resp.status == 200
         html_body = await html_resp.text()
-        assert "Visible Shaft" in html_body
         assert "studio_ok" in html_body
-        assert "Depth Tagger" in html_body
-        assert 'href="/act-depth"' in html_body
+        assert 'aria-label="Tagger home"' in html_body
+        assert "Human Act" in html_body
+        assert "Cast scale" in html_body
+        assert "Fluid sources" in html_body
         assert "#111318" in html_body
         assert "#181b22" in html_body
         assert "#38bdf8" in html_body
@@ -237,14 +239,15 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
         )
         assert (await (await client.get(untagged_url)).json())["count"] == 0
 
-        # Lock-In moves/links into user_reviewed/vaginal_single without deleting original
+        # Lock-In hardlinks into user_reviewed/<bucket>/ and keeps the source plate.
+        source_plate = plates[0]["plate_file"]
         lock_resp = await client.post(
             "/api/tag",
             json={
                 "plate_id": plates[0]["id"],
                 "source_table": "shoot_plates",
                 "sha256": plates[0]["sha256"],
-                "plate_file": plates[0]["plate_file"],
+                "plate_file": source_plate,
                 "act_group": "one_site_penetration",
                 "act_site": "vaginal_single",
                 "depth_level": 4,
@@ -259,17 +262,17 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
         first_lock_rel = lock_json["locked_export_file"]
         assert first_lock_rel.startswith("user_reviewed/vaginal_single/")
         assert (ref_lib / first_lock_rel).is_file()
-        assert (ref_lib / plates[0]["plate_file"]).is_file()
+        assert (ref_lib / source_plate).is_file()
         assert lock_json["stats"]["by_status"]["locked"] == 1
 
-        # Clearing avoid mask + re-locking to reject_bad deletes stale avoid.png & stale hardlink
+        # Clearing avoid mask + re-locking to reject bucket; stale mask file is removed.
         reclass_resp = await client.post(
             "/api/tag",
             json={
                 "plate_id": plates[0]["id"],
                 "source_table": "shoot_plates",
                 "sha256": plates[0]["sha256"],
-                "plate_file": plates[0]["plate_file"],
+                "plate_file": source_plate,
                 "act_group": "one_site_penetration",
                 "act_site": "vaginal_single",
                 "depth_level": 4,
@@ -281,6 +284,8 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
         assert reclass_resp.status == 200
         reclass_json = await reclass_resp.json()
         assert reclass_json["locked_export_file"].startswith("user_reviewed/_rejected/")
+        assert (ref_lib / reclass_json["locked_export_file"]).is_file()
+        assert (ref_lib / source_plate).is_file()
         assert not (ref_lib / first_lock_rel).exists()
         assert not (ref_lib / rev_json["saved_masks"]["avoid"]).exists()
 
@@ -354,3 +359,56 @@ async def test_post_tag_sanitizes_traversal_in_mask_stem(tmp_path: Path) -> None
         assert ".." not in saved_rel
         assert (ref_lib / saved_rel).is_file()
         assert not (ref_lib / "maps" / "evil_sha_insertion.png").exists()
+
+
+def test_missing_machine_act_round_trips_as_uncategorized(tmp_path: Path) -> None:
+    """A missing Machine Act is counted and selected as uncategorized. The stored value stays."""
+    ref_lib = tmp_path / "ref_lib"
+    db_path = _seed_temp_db(ref_lib)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        "INSERT INTO shoot_plates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("shoot:album_test:blank.jpg", "album_test", None, "", "x.jpg", "", "", "", ""),
+    )
+    conn.execute(
+        "INSERT INTO shoot_plates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            "shoot:album_test:empty.jpg",
+            "album_test",
+            "",
+            "",
+            "y.jpg",
+            "",
+            "",
+            "",
+            "emptyhash",
+        ),
+    )
+    conn.execute(
+        "INSERT INTO plates VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("cat:blank", "profile_c", None, "", "z.jpg", "", "", "", ""),
+    )
+    conn.commit()
+    conn.close()
+
+    lib = ReferenceLibrary(ref_lib_root=ref_lib, db_path=db_path)
+    facets = lib.depth_tagger_filters()
+    counts = {row.act_group: row.count for row in facets.act_groups}
+    assert counts["one_site_penetration"] == 2
+    assert counts["catalog_only_act"] == 1
+    assert counts["uncategorized"] == 3
+
+    page = lib.depth_tagger_plates(PlatePage(act_group="uncategorized"))
+    assert page.count == 3
+    by_id = {row.id: row.act_group for row in page.plates}
+    assert set(by_id) == {
+        "shoot:album_test:blank.jpg",
+        "shoot:album_test:empty.jpg",
+        "cat:blank",
+    }
+    assert by_id["shoot:album_test:blank.jpg"] is None
+    assert by_id["shoot:album_test:empty.jpg"] == ""
+    assert "cat:dup:001" not in {row.id for row in lib.depth_tagger_plates().plates}
+
+    with pytest.raises(ValueError, match="Invalid source"):
+        lib.depth_tagger_plates(PlatePage(source="elsewhere"))

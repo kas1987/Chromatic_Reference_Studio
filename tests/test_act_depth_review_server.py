@@ -289,25 +289,23 @@ async def test_unified_server_mounts_act_depth_and_depth_tagger_cleanly(tmp_path
     app = create_app(db_path=lib.db_path, ref_lib_root=lib.ref_lib_root)
 
     async with TestClient(TestServer(app)) as client:
-        # Both / (Depth Tagger) and /act-depth (Act-Depth Review) render Quiet Rig nav
+        # Depth Tagger is the HITL home; /act-depth and /review redirect into it.
         tagger_resp = await client.get("/")
         assert tagger_resp.status == 200
         tagger_html = await tagger_resp.text()
-        assert 'href="/act-depth"' in tagger_html
-        assert "Depth Tagger" in tagger_html
+        assert 'aria-label="Tagger home"' in tagger_html
+        assert "Human Act" in tagger_html
+        assert "Cast scale" in tagger_html
+        assert "Fluid amount" in tagger_html
 
-        act_resp = await client.get("/act-depth")
-        assert act_resp.status == 200
-        act_html = await act_resp.text()
-        assert "#111318" in act_html
-        assert "#181b22" in act_html
-        assert "#38bdf8" in act_html
-        assert 'href="/"' in act_html
-        assert 'class="qr-nav-pill is-active" href="/act-depth"' in act_html
-        assert "Depth Tagger" in act_html
-        assert "Act-Depth Review" in act_html
+        act_resp = await client.get("/act-depth", allow_redirects=False)
+        assert act_resp.status == 302
+        assert act_resp.headers["Location"].startswith("/?")
+        assert "from=act-depth" in act_resp.headers["Location"]
 
-        assert (await client.get("/review")).status == 200
+        review_resp = await client.get("/review", allow_redirects=False)
+        assert review_resp.status == 302
+        assert review_resp.headers["Location"].startswith("/?")
 
         # Zero route collision: /api/plates belongs to Depth Tagger; /api/act-depth/plates to Review
         dt_plates = await (await client.get("/api/plates")).json()

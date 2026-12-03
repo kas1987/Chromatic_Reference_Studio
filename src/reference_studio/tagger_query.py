@@ -82,6 +82,8 @@ class ShootCount:
     count: int
     profile: str = ""
     cover: str = ""
+    tagged_count: int = 0
+    locked_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +148,12 @@ class TaggerPlate:
     laplacian_var: float | None
     training_act: str | None = None
     confidence_tier: str = ""
+    fluid_presence: str = ""
+    disposition: str = ""
+    insertion_site: str = ""
+    cast_scale: str = ""
+    fluid_sources: str = ""
+    fluid_amount: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -242,19 +250,42 @@ def load_tagger_facets(conn: sqlite3.Connection) -> DepthTaggerFacets:
             if "atlas_profile" in columns
             else "''"
         )
+        has_depth_tags = _table_exists(conn, "plate_depth_tags")
+        tagged_sql = (
+            "COALESCE((SELECT COUNT(DISTINCT t.plate_id) FROM plate_depth_tags t "
+            "JOIN shoot_plates s4 ON s4.id = t.plate_id OR ("
+            "COALESCE(s4.plate_file,'') != '' AND t.plate_file = s4.plate_file) "
+            "WHERE s4.shoot_key = sp.shoot_key "
+            "AND COALESCE(NULLIF(t.review_status,''), 'draft') != ''), 0)"
+            if has_depth_tags
+            else "0"
+        )
+        locked_sql = (
+            "COALESCE((SELECT COUNT(DISTINCT t.plate_id) FROM plate_depth_tags t "
+            "JOIN shoot_plates s5 ON s5.id = t.plate_id OR ("
+            "COALESCE(s5.plate_file,'') != '' AND t.plate_file = s5.plate_file) "
+            "WHERE s5.shoot_key = sp.shoot_key "
+            "AND LOWER(COALESCE(t.review_status,'')) = 'locked'), 0)"
+            if has_depth_tags
+            else "0"
+        )
         shoots = tuple(
             ShootCount(
                 shoot_key=str(row["shoot_key"] or ""),
                 count=int(row["n"]),
                 profile=str(row["profile"] or ""),
                 cover=str(row["cover"] or ""),
+                tagged_count=int(row["tagged_n"] or 0),
+                locked_count=int(row["locked_n"] or 0),
             )
             for row in conn.execute(
                 "SELECT sp.shoot_key, COUNT(*) AS n, "
                 f"{profile_sql} AS profile, "
                 "(SELECT s3.plate_file FROM shoot_plates s3 "
                 "WHERE s3.shoot_key = sp.shoot_key AND TRIM(COALESCE(s3.plate_file, '')) != '' "
-                "ORDER BY s3.id LIMIT 1) AS cover "
+                "ORDER BY s3.id LIMIT 1) AS cover, "
+                f"{tagged_sql} AS tagged_n, "
+                f"{locked_sql} AS locked_n "
                 "FROM shoot_plates sp GROUP BY sp.shoot_key "
                 "ORDER BY n DESC, sp.shoot_key ASC"
             )
@@ -414,6 +445,11 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                    t.camera_angle,
                    t.quality_tier,
                    t.disposition,
+                   t.fluid_presence,
+                   t.insertion_site,
+                   t.cast_scale,
+                   t.fluid_sources,
+                   t.fluid_amount,
                    t.notes,
                    t.annotations_json,
                    t.review_status,
@@ -464,6 +500,12 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                COALESCE(t.locked_export_file, '') AS locked_export_file,
                COALESCE(t.confirmed_secondary_acts_json, '[]')
                    AS confirmed_secondary_acts_json,
+               COALESCE(t.fluid_presence, '') AS fluid_presence,
+               COALESCE(t.disposition, '') AS disposition,
+               COALESCE(t.insertion_site, '') AS insertion_site,
+               COALESCE(t.cast_scale, '') AS cast_scale,
+               COALESCE(t.fluid_sources, '') AS fluid_sources,
+               COALESCE(t.fluid_amount, '') AS fluid_amount,
                COALESCE(ma.resolved_profile, '') AS resolved_profile,
                COALESCE(ma.atlas_linked, 0) AS atlas_linked,
                COALESCE(ma.atlas_slug, '') AS atlas_slug,
@@ -508,6 +550,12 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
             laplacian_var=row["laplacian_var"],
             training_act=row["training_act"],
             confidence_tier=str(row["confidence_tier"] or ""),
+            fluid_presence=str(row["fluid_presence"] or ""),
+            disposition=str(row["disposition"] or ""),
+            insertion_site=str(row["insertion_site"] or ""),
+            cast_scale=str(row["cast_scale"] or ""),
+            fluid_sources=str(row["fluid_sources"] or ""),
+            fluid_amount=str(row["fluid_amount"] or ""),
         )
         for row in conn.execute(sql, [*params, page.limit, page.offset])
     )
