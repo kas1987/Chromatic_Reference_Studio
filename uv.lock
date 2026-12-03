@@ -376,6 +376,11 @@ triage = [
     { name = "opencv-python-headless" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "aiohttp", specifier = ">=3.9" },
@@ -389,6 +394,9 @@ requires-dist = [
     { name = "requests", specifier = ">=2.34.2" },
 ]
 provides-extras = ["triage", "dev"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
 name = "cloudscraper"
