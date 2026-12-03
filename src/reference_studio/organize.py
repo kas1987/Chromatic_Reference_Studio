@@ -24,10 +24,18 @@ from typing import Any
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from .acts import CANONICAL_ACTS, normalize_act_bucket
-from .library import default_ref_lib_root, default_shoots_db
-from .path_guard import PathTraversalError, rel_is_rooted, validate_relative_path
+from .library import ReferenceLibrary, default_ref_lib_root, default_shoots_db
+from .path_guard import (
+    PathTraversalError,
+    normalize_relative_posix,
+    rel_is_rooted,
+    validate_relative_path,
+)
 
 _SAFE_TOKEN_RE = re.compile(r"[^a-z0-9]+")
+_PORNPICS_GALLERY_ID_RE = re.compile(r"-(\d{5,12})/?(?:$|[?#])")
+_NSFWALBUM_ID_RE = re.compile(r"/album/(\d{4,12})/?(?:$|[?#])")
+_SHOOT_KEY_ID_RE = re.compile(r"(?:^(?:pornpics|album)_|_?)(\d{5,12})$")
 
 
 def _clean_token(raw: str, fallback: str) -> str:
@@ -330,7 +338,216 @@ def build_reorganize_plan(
     return plans, index_payload if isinstance(index_payload, dict) else {}, blueprint
 
 
-def _sync_shoots_tables(conn: sqlite3.Connection, shoots_db_path: Path) -> None:
+def _parse_tags_list(raw: Any) -> list[str]:
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, str):
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError:
+            decoded = [part.strip() for part in raw.split(",") if part.strip()]
+        raw_items = decoded if isinstance(decoded, list) else []
+    elif isinstance(raw, (list, tuple)):
+        raw_items = list(raw)
+    else:
+        raw_items = []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_items:
+        token = str(item).strip()
+        if token and token not in seen:
+            seen.add(token)
+            out.append(token)
+    return out
+
+
+def _load_shoot_scrape_meta(
+    root: Path | None, shoot_key: str, local_path: str = ""
+) -> dict[str, Any]:
+    if root is None:
+        return {}
+    candidates = [root / "shoots" / shoot_key / "scrape_meta.json"]
+    norm_local = normalize_relative_posix(local_path)
+    if norm_local:
+        candidates.append(root / norm_local / "scrape_meta.json")
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+            except (OSError, json.JSONDecodeError):
+                continue
+    return {}
+
+
+def _derive_shoot_provenance(
+    *,
+    shoot_key: str,
+    album_row: dict[str, Any] | None = None,
+    scrape_meta: dict[str, Any] | None = None,
+    existing_prov: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    alb = album_row or {}
+    meta = scrape_meta or {}
+    prev = existing_prov or {}
+
+    external_url = next(
+        (
+            str(v).strip()
+            for v in (
+                alb.get("external_url"),
+                alb.get("url"),
+                meta.get("external_url"),
+                meta.get("url"),
+                prev.get("external_url"),
+            )
+            if str(v or "").strip()
+        ),
+        "",
+    )
+    source = next(
+        (
+            str(v).strip()
+            for v in (
+                alb.get("source"),
+                meta.get("source"),
+                prev.get("source"),
+            )
+            if str(v or "").strip()
+        ),
+        "",
+    )
+    if not source:
+        url_l = external_url.lower()
+        if "pornpics.com" in url_l or shoot_key.startswith(("pornpics_", "atlas_inv_")):
+            source = "pornpics"
+        elif "nsfwalbum.com" in url_l or shoot_key.startswith("album_"):
+            source = "nsfwalbum"
+
+    external_gallery_id = next(
+        (
+            str(v).strip()
+            for v in (
+                alb.get("external_gallery_id"),
+                alb.get("gallery_id"),
+                meta.get("external_gallery_id"),
+                meta.get("gallery_id"),
+                prev.get("external_gallery_id"),
+            )
+            if v not in (None, "") and str(v).strip()
+        ),
+        "",
+    )
+    if not external_gallery_id and external_url:
+        m = _PORNPICS_GALLERY_ID_RE.search(external_url) or _NSFWALBUM_ID_RE.search(external_url)
+        if m:
+            external_gallery_id = m.group(1)
+    if not external_gallery_id and shoot_key:
+        m = _SHOOT_KEY_ID_RE.search(shoot_key)
+        if m:
+            external_gallery_id = m.group(1)
+
+    channel = next(
+        (
+            str(v).strip()
+            for v in (
+                alb.get("channel"),
+                meta.get("channel"),
+                prev.get("channel"),
+            )
+            if str(v or "").strip()
+        ),
+        "",
+    )
+
+    tags: list[str] = []
+    for raw_source in (
+        alb.get("external_tags_json"),
+        alb.get("external_tags"),
+        meta.get("external_tags_json"),
+        meta.get("external_tags"),
+        meta.get("categories"),
+        meta.get("tags"),
+    ):
+        for tag in _parse_tags_list(raw_source):
+            if tag not in tags:
+                tags.append(tag)
+    if not tags:
+        tags = _parse_tags_list(prev.get("external_tags_json"))
+
+    return {
+        "source": source,
+        "external_gallery_id": external_gallery_id,
+        "external_url": external_url,
+        "channel": channel,
+        "external_tags_json": json.dumps(tags, ensure_ascii=False),
+    }
+
+
+def backfill_shoots_provenance(
+    conn: sqlite3.Connection,
+    ref_lib_root: Path | None = None,
+) -> int:
+    """Idempotently populate `shoots` external provenance columns without touching plate acts."""
+    has_shoots = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='shoots'"
+        ).fetchone()
+        is not None
+    )
+    if not has_shoots:
+        return 0
+    scols = {str(r[1]) for r in conn.execute("PRAGMA table_info(shoots)").fetchall()}
+    required = ("source", "external_gallery_id", "external_url", "channel", "external_tags_json")
+    if not set(required).issubset(scols):
+        return 0
+    sel_local = "local_path" if "local_path" in scols else "'' AS local_path"
+    rows = conn.execute(
+        f"SELECT album_id, shoot_key, {sel_local}, source, external_gallery_id, "
+        "external_url, channel, external_tags_json FROM shoots"
+    ).fetchall()
+    updated = 0
+    for r in rows:
+        shoot_key = str(r["shoot_key"] or "")
+        meta = _load_shoot_scrape_meta(ref_lib_root, shoot_key, str(r["local_path"] or ""))
+        prev = {
+            "source": str(r["source"] or ""),
+            "external_gallery_id": str(r["external_gallery_id"] or ""),
+            "external_url": str(r["external_url"] or ""),
+            "channel": str(r["channel"] or ""),
+            "external_tags_json": str(r["external_tags_json"] or "[]"),
+        }
+        derived = _derive_shoot_provenance(
+            shoot_key=shoot_key,
+            scrape_meta=meta,
+            existing_prov=prev,
+        )
+        if derived != prev:
+            conn.execute(
+                "UPDATE shoots SET source = ?, external_gallery_id = ?, "
+                "external_url = ?, channel = ?, external_tags_json = ? "
+                "WHERE album_id = ?",
+                (
+                    derived["source"],
+                    derived["external_gallery_id"],
+                    derived["external_url"],
+                    derived["channel"],
+                    derived["external_tags_json"],
+                    r["album_id"],
+                ),
+            )
+            updated += 1
+    return updated
+
+
+def _sync_shoots_tables(
+    conn: sqlite3.Connection,
+    shoots_db_path: Path,
+    *,
+    ref_lib_root: Path | None = None,
+    existing_provenance: dict[str, dict[str, str]] | None = None,
+) -> None:
     """Import ``nsfw_album`` + ``nsfw_plate`` rows into ``shoots`` + ``shoot_plates``."""
     sconn = sqlite3.connect(f"file:{shoots_db_path.resolve().as_posix()}?mode=ro", uri=True)
     try:
@@ -341,32 +558,61 @@ def _sync_shoots_tables(conn: sqlite3.Connection, shoots_db_path: Path) -> None:
             return
 
         sel_ashoot = "shoot_key" if "shoot_key" in acols else ("'album_' || album_id AS shoot_key")
+        opt_cols = [
+            f"{c}" if c in acols else f"'' AS {c}"
+            for c in (
+                "url",
+                "source",
+                "external_gallery_id",
+                "external_url",
+                "channel",
+                "external_tags_json",
+            )
+        ]
+        prev_map = existing_provenance or {}
         for row in sconn.execute(
             f"""
             SELECT album_id, {sel_ashoot}, title, status, photo_count, plates_on_disk,
-                   canonical_act_group, lanes_json, local_path, notes
+                   canonical_act_group, lanes_json, local_path, notes,
+                   {', '.join(opt_cols)}
             FROM nsfw_album
             ORDER BY album_id
             """
         ).fetchall():
+            shoot_key = str(row["shoot_key"] or f"album_{row['album_id']}")
+            local_path = str(row["local_path"] or "")
+            meta = _load_shoot_scrape_meta(ref_lib_root, shoot_key, local_path)
+            prev = prev_map.get(shoot_key) or prev_map.get(f"album_id:{row['album_id']}") or {}
+            prov = _derive_shoot_provenance(
+                shoot_key=shoot_key,
+                album_row=dict(row),
+                scrape_meta=meta,
+                existing_prov=prev,
+            )
             conn.execute(
                 """
                 INSERT INTO shoots (
                     album_id, shoot_key, title, status, photo_count, plates_on_disk,
-                    canonical_act_group, lanes_json, local_path, notes
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    canonical_act_group, lanes_json, local_path, notes,
+                    source, external_gallery_id, external_url, channel, external_tags_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["album_id"],
-                    str(row["shoot_key"] or f"album_{row['album_id']}"),
+                    shoot_key,
                     str(row["title"] or ""),
                     str(row["status"] or "unknown"),
                     int(row["photo_count"] or 0),
                     int(row["plates_on_disk"] or 0),
                     str(row["canonical_act_group"] or ""),
                     str(row["lanes_json"] or "[]"),
-                    str(row["local_path"] or ""),
+                    local_path,
                     str(row["notes"] or ""),
+                    prov["source"],
+                    prov["external_gallery_id"],
+                    prov["external_url"],
+                    prov["channel"],
+                    prov["external_tags_json"],
                 ),
             )
 
@@ -417,7 +663,7 @@ def _sync_shoots_tables(conn: sqlite3.Connection, shoots_db_path: Path) -> None:
                     shoot_key,
                     act_group,
                     str(axes.get("visual_act") or ""),
-                    str(row["path"] or ""),
+                    str(row["path"] or "").replace("\\", "/").lstrip("/"),
                     str(row["pose_file"] or ""),
                     str(row["depth_file"] or ""),
                     str(row["outline_file"] or ""),
@@ -434,12 +680,310 @@ def _sync_shoots_tables(conn: sqlite3.Connection, shoots_db_path: Path) -> None:
         sconn.close()
 
 
+def _tag_lock_priority(row: dict[str, Any]) -> tuple[int, str]:
+    status = str(row.get("review_status") or "").strip().lower()
+    tier = str(row.get("confidence_tier") or "").strip().lower()
+    if status == "locked":
+        rank = 3
+    elif tier == "locked_human":
+        rank = 2
+    elif status == "review_queue":
+        rank = 1
+    else:
+        rank = 0
+    return (rank, str(row.get("updated_at") or ""))
+
+
+def backfill_plate_file_joins(
+    conn: sqlite3.Connection,
+    *,
+    relocated_files: dict[str, tuple[str, str]] | None = None,
+) -> dict[str, int]:
+    """Enforce library-relative POSIX `plate_file` and backfill `plate_depth_tags.plate_id`."""
+    reloc = {
+        normalize_relative_posix(old_f): (normalize_relative_posix(new_f), str(new_id))
+        for old_f, (new_f, new_id) in (relocated_files or {}).items()
+        if normalize_relative_posix(old_f)
+    }
+
+    has_shoot_plates = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='shoot_plates'"
+        ).fetchone()
+        is not None
+    )
+    has_plates = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plates'"
+        ).fetchone()
+        is not None
+    )
+
+    shoot_by_file: dict[str, tuple[str, str, str]] = {}
+    shoot_by_id: dict[str, tuple[str, str]] = {}
+    shoot_by_sha: dict[str, tuple[str, str]] = {}
+    if has_shoot_plates:
+        for r in conn.execute("SELECT id, plate_file, sha256 FROM shoot_plates").fetchall():
+            pid = str(r["id"])
+            pf = normalize_relative_posix(r["plate_file"])
+            sha = str(r["sha256"] or "")
+            if pf and pf != str(r["plate_file"] or ""):
+                conn.execute(
+                    "UPDATE shoot_plates SET plate_file = ? WHERE id = ?",
+                    (pf, pid),
+                )
+            if pf:
+                shoot_by_file[pf] = (pid, "shoot_plates", sha)
+            shoot_by_id[pid] = (pf, sha)
+            if sha and sha not in shoot_by_sha:
+                shoot_by_sha[sha] = (pid, pf)
+
+    plate_by_file: dict[str, tuple[str, str, str]] = {}
+    plate_by_id: dict[str, tuple[str, str]] = {}
+    plate_by_sha: dict[str, tuple[str, str]] = {}
+    if has_plates:
+        for r in conn.execute("SELECT id, plate_file, sha256 FROM plates").fetchall():
+            pid = str(r["id"])
+            pf = normalize_relative_posix(r["plate_file"])
+            sha = str(r["sha256"] or "")
+            if pf and pf != str(r["plate_file"] or ""):
+                conn.execute("UPDATE plates SET plate_file = ? WHERE id = ?", (pf, pid))
+            if pf:
+                plate_by_file[pf] = (pid, "plates", sha)
+            plate_by_id[pid] = (pf, sha)
+            if sha and sha not in plate_by_sha:
+                plate_by_sha[sha] = (pid, pf)
+
+    def _resolve_target(
+        norm_pf: str, source_table: str, row_id: str
+    ) -> tuple[str, str, str, str] | None:
+        eff_pf = reloc[norm_pf][0] if norm_pf in reloc else norm_pf
+        if eff_pf:
+            if source_table == "plates" and eff_pf in plate_by_file:
+                tid, ttbl, tsha = plate_by_file[eff_pf]
+                return tid, ttbl, eff_pf, tsha
+            if eff_pf in shoot_by_file:
+                tid, ttbl, tsha = shoot_by_file[eff_pf]
+                return tid, ttbl, eff_pf, tsha
+            if eff_pf in plate_by_file:
+                tid, ttbl, tsha = plate_by_file[eff_pf]
+                return tid, ttbl, eff_pf, tsha
+            return None
+        if row_id in shoot_by_id:
+            pf, sha = shoot_by_id[row_id]
+            if pf:
+                return row_id, "shoot_plates", pf, sha
+        if row_id in plate_by_id:
+            pf, sha = plate_by_id[row_id]
+            if pf:
+                return row_id, "plates", pf, sha
+        return None
+
+    backfilled_depth_tags = 0
+    has_depth_tags = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plate_depth_tags'"
+        ).fetchone()
+        is not None
+    )
+    if has_depth_tags:
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_depth_tags_plate_file "
+            "ON plate_depth_tags(plate_file)"
+        )
+        raw_rows = [
+            dict(r) for r in conn.execute("SELECT * FROM plate_depth_tags").fetchall()
+        ]
+        rows_by_id: dict[str, dict[str, Any]] = {str(r["plate_id"]): r for r in raw_rows}
+        for row in raw_rows:
+            old_id = str(row["plate_id"])
+            if old_id not in rows_by_id:
+                continue
+            raw_pf = str(row.get("plate_file") or "")
+            norm_pf = normalize_relative_posix(raw_pf)
+            cur_tbl = str(row.get("source_table") or "")
+            cur_sha = str(row.get("sha256") or "")
+            target = _resolve_target(norm_pf, cur_tbl, old_id)
+            if target is None:
+                if norm_pf != raw_pf:
+                    conn.execute(
+                        "UPDATE plate_depth_tags SET plate_file = ? WHERE plate_id = ?",
+                        (norm_pf, old_id),
+                    )
+                    row["plate_file"] = norm_pf
+                    backfilled_depth_tags += 1
+                continue
+
+            target_id, target_tbl, target_pf, target_sha = target
+            eff_sha = cur_sha or target_sha
+            if (
+                target_id == old_id
+                and cur_tbl == target_tbl
+                and raw_pf == target_pf
+                and cur_sha == eff_sha
+            ):
+                continue
+
+            if target_id == old_id:
+                conn.execute(
+                    "UPDATE plate_depth_tags "
+                    "SET source_table = ?, plate_file = ?, sha256 = ? "
+                    "WHERE plate_id = ?",
+                    (target_tbl, target_pf, eff_sha, old_id),
+                )
+                row.update(
+                    {"source_table": target_tbl, "plate_file": target_pf, "sha256": eff_sha}
+                )
+                backfilled_depth_tags += 1
+            elif target_id not in rows_by_id:
+                conn.execute(
+                    "UPDATE plate_depth_tags "
+                    "SET plate_id = ?, source_table = ?, plate_file = ?, sha256 = ? "
+                    "WHERE plate_id = ?",
+                    (target_id, target_tbl, target_pf, eff_sha, old_id),
+                )
+                rows_by_id.pop(old_id, None)
+                row.update(
+                    {
+                        "plate_id": target_id,
+                        "source_table": target_tbl,
+                        "plate_file": target_pf,
+                        "sha256": eff_sha,
+                    }
+                )
+                rows_by_id[target_id] = row
+                backfilled_depth_tags += 1
+            else:
+                other = rows_by_id[target_id]
+                if _tag_lock_priority(row) > _tag_lock_priority(other):
+                    conn.execute(
+                        "DELETE FROM plate_depth_tags WHERE plate_id = ?",
+                        (target_id,),
+                    )
+                    conn.execute(
+                        "UPDATE plate_depth_tags "
+                        "SET plate_id = ?, source_table = ?, plate_file = ?, sha256 = ? "
+                        "WHERE plate_id = ?",
+                        (target_id, target_tbl, target_pf, eff_sha, old_id),
+                    )
+                    rows_by_id.pop(old_id, None)
+                    row.update(
+                        {
+                            "plate_id": target_id,
+                            "source_table": target_tbl,
+                            "plate_file": target_pf,
+                            "sha256": eff_sha,
+                        }
+                    )
+                    rows_by_id[target_id] = row
+                else:
+                    conn.execute(
+                        "DELETE FROM plate_depth_tags WHERE plate_id = ?",
+                        (old_id,),
+                    )
+                    rows_by_id.pop(old_id, None)
+                    other_sha = str(other.get("sha256") or "") or target_sha
+                    if (
+                        str(other.get("source_table") or "") != target_tbl
+                        or str(other.get("plate_file") or "") != target_pf
+                        or str(other.get("sha256") or "") != other_sha
+                    ):
+                        conn.execute(
+                            "UPDATE plate_depth_tags "
+                            "SET source_table = ?, plate_file = ?, sha256 = ? "
+                            "WHERE plate_id = ?",
+                            (target_tbl, target_pf, other_sha, target_id),
+                        )
+                        other.update(
+                            {
+                                "source_table": target_tbl,
+                                "plate_file": target_pf,
+                                "sha256": other_sha,
+                            }
+                        )
+                backfilled_depth_tags += 1
+
+    backfilled_audit_rows = 0
+    has_audit = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='plate_metadata_audit'"
+        ).fetchone()
+        is not None
+    )
+    if has_audit:
+        audit_cols = {
+            str(r[1]) for r in conn.execute("PRAGMA table_info(plate_metadata_audit)").fetchall()
+        }
+        if "plate_file" not in audit_cols:
+            conn.execute(
+                "ALTER TABLE plate_metadata_audit ADD COLUMN plate_file TEXT NOT NULL DEFAULT ''"
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_meta_audit_plate_file "
+            "ON plate_metadata_audit(plate_file)"
+        )
+        audit_rows = [
+            dict(r) for r in conn.execute("SELECT * FROM plate_metadata_audit").fetchall()
+        ]
+        audit_ids = {str(r["plate_id"]) for r in audit_rows}
+        for row in audit_rows:
+            old_id = str(row["plate_id"])
+            raw_pf = str(row.get("plate_file") or "")
+            norm_pf = normalize_relative_posix(raw_pf)
+            sha = str(row.get("sha256") or "")
+            src_tbl = str(row.get("source_table") or "")
+            target = _resolve_target(norm_pf, src_tbl, old_id)
+            if target is None and not norm_pf and sha:
+                if sha in shoot_by_sha:
+                    sid, spf = shoot_by_sha[sha]
+                    if spf:
+                        target = (sid, "shoot_plates", spf, sha)
+                elif sha in plate_by_sha:
+                    pid, ppf = plate_by_sha[sha]
+                    if ppf:
+                        target = (pid, "plates", ppf, sha)
+            if target is None:
+                if norm_pf != raw_pf:
+                    conn.execute(
+                        "UPDATE plate_metadata_audit SET plate_file = ? WHERE plate_id = ?",
+                        (norm_pf, old_id),
+                    )
+                    backfilled_audit_rows += 1
+                continue
+            target_id, target_tbl, target_pf, _tsha = target
+            if target_id == old_id and src_tbl == target_tbl and raw_pf == target_pf:
+                continue
+            if target_id != old_id and target_id not in audit_ids:
+                conn.execute(
+                    "UPDATE plate_metadata_audit "
+                    "SET plate_id = ?, source_table = ?, plate_file = ? WHERE plate_id = ?",
+                    (target_id, target_tbl, target_pf, old_id),
+                )
+                audit_ids.discard(old_id)
+                audit_ids.add(target_id)
+                backfilled_audit_rows += 1
+            elif raw_pf != target_pf or src_tbl != target_tbl:
+                conn.execute(
+                    "UPDATE plate_metadata_audit "
+                    "SET source_table = ?, plate_file = ? WHERE plate_id = ?",
+                    (target_tbl, target_pf, old_id),
+                )
+                backfilled_audit_rows += 1
+
+    return {
+        "backfilled_depth_tags": backfilled_depth_tags,
+        "backfilled_audit_rows": backfilled_audit_rows,
+    }
+
+
 def write_reference_library_db(
     root: Path,
     items: list[dict[str, Any]],
     blueprint: dict[str, Any],
     *,
     shoots_db_path: Path | None = None,
+    relocated_files: dict[str, tuple[str, str]] | None = None,
+    stats_out: dict[str, int] | None = None,
 ) -> Path:
     """Update ``reference_library.db`` in place via WAL without touching human-review tables."""
     db_path = root / "reference_library.db"
@@ -454,6 +998,7 @@ def write_reference_library_db(
             eff_shoots_db = cand_shoots
 
     conn = sqlite3.connect(str(db_path), timeout=15.0)
+    conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=15000")
@@ -499,7 +1044,12 @@ def write_reference_library_db(
                 canonical_act_group TEXT NOT NULL DEFAULT '',
                 lanes_json TEXT NOT NULL DEFAULT '[]',
                 local_path TEXT NOT NULL DEFAULT '',
-                notes TEXT NOT NULL DEFAULT ''
+                notes TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT '',
+                external_gallery_id TEXT NOT NULL DEFAULT '',
+                external_url TEXT NOT NULL DEFAULT '',
+                channel TEXT NOT NULL DEFAULT '',
+                external_tags_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE TABLE IF NOT EXISTS shoot_plates (
                 id TEXT PRIMARY KEY,
@@ -533,16 +1083,35 @@ def write_reference_library_db(
             CREATE INDEX IF NOT EXISTS idx_plates_act_framing ON plates(act_group, framing);
             CREATE INDEX IF NOT EXISTS idx_plates_visual_act ON plates(visual_act);
             CREATE INDEX IF NOT EXISTS idx_plates_sha256 ON plates(sha256);
+            CREATE INDEX IF NOT EXISTS idx_plates_plate_file ON plates(plate_file);
             CREATE INDEX IF NOT EXISTS idx_shoot_plates_act ON shoot_plates(act_group);
             CREATE INDEX IF NOT EXISTS idx_shoot_plates_key ON shoot_plates(shoot_key);
             CREATE INDEX IF NOT EXISTS idx_shoot_plates_sha ON shoot_plates(sha256);
             """
         )
+        ReferenceLibrary(ref_lib_root=root, db_path=db_path).ensure_schema(conn)
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("DELETE FROM plate_tags")
         conn.execute("DELETE FROM plates")
-        conn.execute("DELETE FROM shoot_plates")
-        conn.execute("DELETE FROM shoots")
+        syncing_shoots = eff_shoots_db is not None and eff_shoots_db.is_file()
+        existing_provenance: dict[str, dict[str, str]] = {}
+        if syncing_shoots:
+            for srow in conn.execute(
+                "SELECT album_id, shoot_key, source, external_gallery_id, "
+                "external_url, channel, external_tags_json FROM shoots"
+            ).fetchall():
+                prov_entry = {
+                    "source": str(srow["source"] or ""),
+                    "external_gallery_id": str(srow["external_gallery_id"] or ""),
+                    "external_url": str(srow["external_url"] or ""),
+                    "channel": str(srow["channel"] or ""),
+                    "external_tags_json": str(srow["external_tags_json"] or "[]"),
+                }
+                if srow["shoot_key"]:
+                    existing_provenance[str(srow["shoot_key"])] = prov_entry
+                existing_provenance[f"album_id:{srow['album_id']}"] = prov_entry
+            conn.execute("DELETE FROM shoot_plates")
+            conn.execute("DELETE FROM shoots")
         conn.execute("DELETE FROM act_groups")
 
         for act_group in CANONICAL_ACTS:
@@ -572,7 +1141,7 @@ def write_reference_library_db(
                     str(axes.get("expression") or ""),
                     str(axes.get("setting") or ""),
                     str(axes.get("styling") or ""),
-                    item["file"],
+                    normalize_relative_posix(item["file"]),
                     str(item.get("pose_file") or ""),
                     str(item.get("depth_file") or ""),
                     str(item.get("outline_file") or ""),
@@ -589,8 +1158,21 @@ def write_reference_library_db(
                         (item["id"], clean_tag),
                     )
 
-        if eff_shoots_db is not None and eff_shoots_db.is_file():
-            _sync_shoots_tables(conn, eff_shoots_db)
+        if syncing_shoots:
+            _sync_shoots_tables(
+                conn,
+                eff_shoots_db,
+                ref_lib_root=root,
+                existing_provenance=existing_provenance,
+            )
+        else:
+            backfill_shoots_provenance(conn, root)
+
+        backfill_stats = backfill_plate_file_joins(
+            conn, relocated_files=relocated_files
+        )
+        if stats_out is not None:
+            stats_out.update(backfill_stats)
 
         conn.commit()
     except Exception:
@@ -624,9 +1206,15 @@ def organize_reference_library(
     moved_pose = 0
     moved_depth = 0
     generated_outlines = 0
+    db_stats: dict[str, int] = {"backfilled_depth_tags": 0, "backfilled_audit_rows": 0}
 
     if apply:
+        relocated_files: dict[str, tuple[str, str]] = {}
         for plan in plans:
+            src_rel = normalize_relative_posix(plan.src_plate.relative_to(base).as_posix())
+            dst_rel = normalize_relative_posix(plan.updated_entry["file"])
+            if src_rel and dst_rel and src_rel != dst_rel:
+                relocated_files[src_rel] = (dst_rel, plan.canonical_slug)
             if _move_file_safe(plan.src_plate, plan.dst_plate):
                 moved_plates += 1
             if plan.txt_file_src is not None:
@@ -681,7 +1269,12 @@ def organize_reference_library(
         }
         _atomic_write_json(base / "index.json", new_index)
         db_path = write_reference_library_db(
-            base, new_items, blueprint, shoots_db_path=shoots_db_path
+            base,
+            new_items,
+            blueprint,
+            shoots_db_path=shoots_db_path,
+            relocated_files=relocated_files,
+            stats_out=db_stats,
         )
     else:
         db_path = base / "reference_library.db"
@@ -703,6 +1296,8 @@ def organize_reference_library(
         "moved_pose": moved_pose,
         "moved_depth": moved_depth,
         "generated_outlines": generated_outlines,
+        "backfilled_depth_tags": db_stats["backfilled_depth_tags"],
+        "backfilled_audit_rows": db_stats["backfilled_audit_rows"],
         "db_path": str(db_path),
         "sample": [
             {

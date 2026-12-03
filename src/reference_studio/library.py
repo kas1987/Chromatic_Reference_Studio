@@ -10,7 +10,16 @@ from pathlib import Path
 from typing import Any
 
 from .acts import CANONICAL_ACTS
-from .path_guard import validate_relative_path
+from .path_guard import normalize_relative_posix, validate_relative_path
+from .tagger_query import (
+    DepthTaggerFacets,
+    DepthTagStats,
+    PlatePage,
+    TaggerPlatePage,
+    load_depth_tag_stats,
+    load_tagger_facets,
+    load_tagger_plates,
+)
 
 _DEPTH_TAG_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS plate_depth_tags (
@@ -75,26 +84,41 @@ _FLUID_SOURCES = frozenset({"single", "multi", "extreme"})
 _FLUID_AMOUNTS = frozenset({"normal", "excess"})
 
 _AUDIT_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("plate_file", "TEXT NOT NULL DEFAULT ''"),
     ("dhash_hex", "TEXT DEFAULT ''"),
     ("near_dup_of", "TEXT DEFAULT ''"),
     ("laplacian_var", "REAL"),
     ("cpu_triage_flag", "TEXT DEFAULT 'keep'"),
 )
 
+_SHOOTS_PROVENANCE_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("source", "TEXT NOT NULL DEFAULT ''"),
+    ("external_gallery_id", "TEXT NOT NULL DEFAULT ''"),
+    ("external_url", "TEXT NOT NULL DEFAULT ''"),
+    ("channel", "TEXT NOT NULL DEFAULT ''"),
+    ("external_tags_json", "TEXT NOT NULL DEFAULT '[]'"),
+)
+
 
 def default_ref_lib_root() -> Path:
-    """Resolve `REFERENCE_LIBRARY_ROOT` or `D:/.000_AI_Studio_Lib/media/reference-library`."""
+    """Resolve `REFERENCE_LIBRARY_ROOT` or `D:/.116_Ref_Media`."""
     env_root = os.environ.get("REFERENCE_LIBRARY_ROOT", "").strip()
     if env_root:
         return Path(env_root).expanduser().resolve()
     anchor = Path(__file__).resolve().anchor or "D:\\"
-    return (Path(anchor) / ".000_AI_Studio_Lib" / "media" / "reference-library").resolve()
+    return (Path(anchor) / ".116_Ref_Media").resolve()
 
 
 def default_shoots_db() -> Path:
-    """Resolve `D:/.000_AI/.80_DBs/pipeline/reference_shoots.db` from drive anchor."""
+    """Resolve `D:/.102_Chromatic_Tele/.80_DBs/pipeline/reference_shoots.db` from drive anchor."""
     anchor = Path(__file__).resolve().anchor or "D:\\"
-    return (Path(anchor) / ".000_AI" / ".80_DBs" / "pipeline" / "reference_shoots.db").resolve()
+    return (
+        Path(anchor)
+        / ".102_Chromatic_Tele"
+        / ".80_DBs"
+        / "pipeline"
+        / "reference_shoots.db"
+    ).resolve()
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -109,11 +133,44 @@ def _review_card_is_clear(*values: Any) -> bool:
     return all(value is None for value in values)
 
 
-def _training_act(human: dict[str, Any] | None) -> str | None:
-    if not human or human.get("disposition"):
+def is_training_act_locked(review_status: Any, confidence_tier: Any) -> bool:
+    """Return True iff a human review row passes the ADR-0004 Training Act lock gate."""
+    status = str(review_status or "").strip().lower()
+    tier = str(confidence_tier or "").strip().lower()
+    return status == "locked" or tier == "locked_human"
+
+
+def resolve_training_act(
+    *,
+    act_group: Any,
+    review_status: Any,
+    confidence_tier: Any,
+    disposition: Any = None,
+    quality_tier: Any = None,
+) -> str | None:
+    """Resolve a plate's Training Act strictly from a locked, non-rejected human review."""
+    if not is_training_act_locked(review_status, confidence_tier):
         return None
-    act = human.get("corrected_act_group")
-    return str(act) if act else None
+    disp = str(disposition or "").strip().lower()
+    if disp:
+        return None
+    qtier = str(quality_tier or "").strip().lower()
+    if qtier == "reject_bad":
+        return None
+    act = str(act_group or "").strip()
+    return act if act in _CANONICAL_ACTS else None
+
+
+def _training_act(human: dict[str, Any] | None) -> str | None:
+    if not human:
+        return None
+    return resolve_training_act(
+        act_group=human.get("corrected_act_group"),
+        review_status=human.get("review_status"),
+        confidence_tier=human.get("confidence_tier"),
+        disposition=human.get("disposition"),
+        quality_tier=human.get("quality_tier"),
+    )
 
 
 def _primary_act(mix: dict[str, int]) -> str | None:
@@ -154,7 +211,9 @@ class ReferenceLibrary:
         db_path: Path | None = None,
     ) -> None:
         self.ref_lib_root = (
-            Path(ref_lib_root).resolve() if ref_lib_root is not None else default_ref_lib_root()
+            Path(ref_lib_root).resolve()
+            if ref_lib_root is not None
+            else default_ref_lib_root()
         )
         self.db_path = (
             Path(db_path).resolve()
@@ -169,7 +228,12 @@ class ReferenceLibrary:
 
     @property
     def coverage_jsonl_path(self) -> Path:
-        return self.ref_lib_root / "prototypes" / "profile_coverage" / "profile_coverage.jsonl"
+        return (
+            self.ref_lib_root
+            / "prototypes"
+            / "profile_coverage"
+            / "profile_coverage.jsonl"
+        )
 
     def connect(self) -> sqlite3.Connection:
         """Open a WAL SQLite connection with a 15s busy timeout."""
@@ -187,25 +251,36 @@ class ReferenceLibrary:
         try:
             active.executescript(_DEPTH_TAG_SCHEMA_SQL)
             existing_tags = {
-                str(r["name"])
-                for r in active.execute("PRAGMA table_info(plate_depth_tags)").fetchall()
+                str(r[1])
+                for r in active.execute(
+                    "PRAGMA table_info(plate_depth_tags)"
+                ).fetchall()
             }
             for col_name, col_def in _MIGRATION_COLUMNS:
                 if col_name not in existing_tags:
-                    active.execute(f"ALTER TABLE plate_depth_tags ADD COLUMN {col_name} {col_def}")
+                    active.execute(
+                        f"ALTER TABLE plate_depth_tags ADD COLUMN {col_name} {col_def}"
+                    )
                     existing_tags.add(col_name)
-            if {"act_site", "depth_level", "quality_tier", "review_status"}.issubset(existing_tags):
+            if {"act_site", "depth_level", "quality_tier", "review_status"}.issubset(
+                existing_tags
+            ):
                 active.execute(
                     "CREATE INDEX IF NOT EXISTS idx_depth_tags_query "
                     "ON plate_depth_tags(act_site, depth_level, quality_tier, review_status)"
                 )
+            if "plate_file" in existing_tags:
+                active.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_depth_tags_plate_file "
+                    "ON plate_depth_tags(plate_file)"
+                )
 
-            active.execute(
-                """
+            active.execute("""
                 CREATE TABLE IF NOT EXISTS plate_metadata_audit (
                     plate_id TEXT PRIMARY KEY,
                     source_table TEXT NOT NULL,
                     sha256 TEXT NOT NULL,
+                    plate_file TEXT NOT NULL DEFAULT '',
                     resolved_profile TEXT,
                     atlas_slug TEXT,
                     atlas_linked INTEGER NOT NULL DEFAULT 0,
@@ -216,29 +291,37 @@ class ReferenceLibrary:
                     has_depth INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL DEFAULT ''
                 )
-                """
-            )
+                """)
             existing_audit = {
-                str(r["name"])
-                for r in active.execute("PRAGMA table_info(plate_metadata_audit)").fetchall()
+                str(r[1])
+                for r in active.execute(
+                    "PRAGMA table_info(plate_metadata_audit)"
+                ).fetchall()
             }
             for col_name, col_def in _AUDIT_COLUMNS:
                 if col_name not in existing_audit:
                     active.execute(
                         f"ALTER TABLE plate_metadata_audit ADD COLUMN {col_name} {col_def}"
                     )
+                    existing_audit.add(col_name)
             active.execute(
                 "CREATE INDEX IF NOT EXISTS idx_meta_audit_triage "
                 "ON plate_metadata_audit(cpu_triage_flag, sha256)"
             )
-            if {"primary_act_group", "is_multi_use", "atlas_linked"}.issubset(existing_audit):
+            if "plate_file" in existing_audit:
+                active.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_meta_audit_plate_file "
+                    "ON plate_metadata_audit(plate_file)"
+                )
+            if {"primary_act_group", "is_multi_use", "atlas_linked"}.issubset(
+                existing_audit
+            ):
                 active.execute(
                     "CREATE INDEX IF NOT EXISTS idx_meta_audit_act "
                     "ON plate_metadata_audit(primary_act_group, is_multi_use, atlas_linked)"
                 )
 
-            active.execute(
-                """
+            active.execute("""
                 CREATE TABLE IF NOT EXISTS archived_plates_log (
                     archive_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     plate_id TEXT NOT NULL,
@@ -253,12 +336,32 @@ class ReferenceLibrary:
                     manifest_path TEXT NOT NULL,
                     archived_at TEXT NOT NULL
                 )
-                """
-            )
+                """)
             active.execute(
                 "CREATE INDEX IF NOT EXISTS idx_archived_plates_lookup "
                 "ON archived_plates_log(source_table, plate_id, sha256)"
             )
+            if _table_exists(active, "shoots"):
+                existing_shoots = {
+                    str(r[1])
+                    for r in active.execute("PRAGMA table_info(shoots)").fetchall()
+                }
+                for col_name, col_def in _SHOOTS_PROVENANCE_COLUMNS:
+                    if col_name not in existing_shoots:
+                        active.execute(
+                            f"ALTER TABLE shoots ADD COLUMN {col_name} {col_def}"
+                        )
+                        existing_shoots.add(col_name)
+                if {"source", "external_gallery_id"}.issubset(existing_shoots):
+                    active.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_shoots_external_gallery "
+                        "ON shoots(source, external_gallery_id)"
+                    )
+                if "shoot_key" in existing_shoots:
+                    active.execute(
+                        "CREATE INDEX IF NOT EXISTS idx_shoots_shoot_key "
+                        "ON shoots(shoot_key)"
+                    )
             if owns_conn:
                 active.commit()
         finally:
@@ -270,22 +373,67 @@ class ReferenceLibrary:
         conn: sqlite3.Connection,
         record_id: str,
         plate_meta_by_id: dict[str, dict[str, Any]] | None = None,
-    ) -> tuple[str, str, str]:
-        """Resolve `(source_table, sha256, plate_file)` for a review record ID."""
+    ) -> tuple[str, str, str, str]:
+        """Resolve `(canonical_plate_id, source_table, sha256, plate_file)` for a review ID."""
         for table in ("shoot_plates", "plates"):
             if _table_exists(conn, table):
                 row = conn.execute(
-                    f"SELECT sha256, plate_file FROM {table} WHERE id = ?",
+                    f"SELECT id, sha256, plate_file FROM {table} WHERE id = ?",
                     (record_id,),
                 ).fetchone()
                 if row is not None:
-                    return (table, str(row["sha256"] or ""), str(row["plate_file"] or ""))
+                    return (
+                        str(row["id"] or record_id),
+                        table,
+                        str(row["sha256"] or ""),
+                        normalize_relative_posix(row["plate_file"]),
+                    )
         if plate_meta_by_id and record_id in plate_meta_by_id:
             meta = plate_meta_by_id[record_id]
             paths = meta.get("paths") or {}
-            raw_rel = str(paths.get("raw_rel") or record_id).strip()
-            return ("act_depth_review", str(meta.get("sha256") or ""), raw_rel)
-        return ("act_depth_review", "", record_id)
+            raw_rel = normalize_relative_posix(str(paths.get("raw_rel") or ""))
+            if raw_rel:
+                for table in ("shoot_plates", "plates"):
+                    if _table_exists(conn, table):
+                        row = conn.execute(
+                            f"SELECT id, sha256, plate_file FROM {table} WHERE plate_file = ?",
+                            (raw_rel,),
+                        ).fetchone()
+                        if row is not None:
+                            return (
+                                str(row["id"] or record_id),
+                                table,
+                                str(row["sha256"] or ""),
+                                normalize_relative_posix(row["plate_file"]),
+                            )
+                return (record_id, "act_depth_review", str(meta.get("sha256") or ""), raw_rel)
+            return (record_id, "act_depth_review", str(meta.get("sha256") or ""), record_id)
+        return (record_id, "act_depth_review", "", record_id)
+
+    @staticmethod
+    def _find_existing_depth_tag(
+        conn: sqlite3.Connection,
+        *,
+        plate_id: str,
+        record_id: str,
+        plate_file: str,
+    ) -> sqlite3.Row | None:
+        for candidate_id in (plate_id, record_id):
+            if candidate_id:
+                row = conn.execute(
+                    "SELECT * FROM plate_depth_tags WHERE plate_id = ?",
+                    (candidate_id,),
+                ).fetchone()
+                if row is not None:
+                    return row
+        clean_file = normalize_relative_posix(plate_file)
+        if clean_file:
+            return conn.execute(
+                "SELECT * FROM plate_depth_tags WHERE plate_file = ? "
+                "ORDER BY (review_status = 'locked') DESC, updated_at DESC LIMIT 1",
+                (clean_file,),
+            ).fetchone()
+        return None
 
     def _upsert_correction(
         self,
@@ -310,16 +458,23 @@ class ReferenceLibrary:
             if depth_level < 1 or depth_level > 5:
                 raise ValueError("insertion_depth must be between 1 and 5")
 
-        existing = conn.execute(
-            "SELECT review_status, quality_tier FROM plate_depth_tags WHERE plate_id = ?",
-            (record_id,),
-        ).fetchone()
-        if preserve_locked and existing is not None and str(existing["review_status"]) == "locked":
-            return (False, {})
-
-        source_table, sha256, plate_file = self._resolve_plate_identity(
+        canonical_id, source_table, sha256, plate_file = self._resolve_plate_identity(
             conn, record_id, plate_meta_by_id
         )
+        existing = self._find_existing_depth_tag(
+            conn,
+            plate_id=canonical_id,
+            record_id=record_id,
+            plate_file=plate_file,
+        )
+        target_plate_id = str(existing["plate_id"]) if existing is not None else canonical_id
+        if (
+            preserve_locked
+            and existing is not None
+            and str(existing["review_status"]) == "locked"
+        ):
+            return (False, {})
+
         act_group = str(body.get("corrected_act_group") or "").strip() or None
         fluid_presence = str(body.get("fluid_presence") or "").strip() or None
         disposition = str(body.get("disposition") or "").strip() or None
@@ -336,7 +491,9 @@ class ReferenceLibrary:
         else:
             corrected_tags = [str(t).strip() for t in raw_tags if str(t).strip()]
 
-        prior_quality = str(existing["quality_tier"] or "") if existing is not None else ""
+        prior_quality = (
+            str(existing["quality_tier"] or "") if existing is not None else ""
+        )
         if disposition == "reject":
             quality_tier = "reject_bad"
             review_status = "locked"
@@ -386,7 +543,7 @@ class ReferenceLibrary:
                 updated_at = excluded.updated_at
             """,
             (
-                record_id,
+                target_plate_id,
                 source_table,
                 sha256,
                 plate_file,
@@ -456,13 +613,18 @@ class ReferenceLibrary:
             return []
         self._import_legacy_once()
         catalog = self._review_catalog()
-        normalized = [self._normalize_review_card(body, catalog) for body in corrections]
+        normalized = [
+            self._normalize_review_card(body, catalog) for body in corrections
+        ]
         shoots = {
-            str((catalog.get(row["record_id"]) or {}).get("shoot_key") or "") for row in normalized
+            str((catalog.get(row["record_id"]) or {}).get("shoot_key") or "")
+            for row in normalized
         }
         if len(shoots) > 1:
             raise ValueError("corrections must belong to one album")
-        saved = self._write_review_cards(normalized, catalog, partial=False, preserve_locked=False)
+        saved = self._write_review_cards(
+            normalized, catalog, partial=False, preserve_locked=False
+        )
         self._append_review_audit(saved)
         return saved
 
@@ -479,13 +641,23 @@ class ReferenceLibrary:
         if record_id not in catalog:
             raise ValueError(f"unknown record_id {record_id}")
         act = self._clean_act(body.get("corrected_act_group"))
-        fluid = self._clean_choice(body.get("fluid_presence"), _FLUID_PRESENCE, "fluid_presence")
-        disposition = self._clean_choice(body.get("disposition"), _DISPOSITIONS, "disposition")
+        fluid = self._clean_choice(
+            body.get("fluid_presence"), _FLUID_PRESENCE, "fluid_presence"
+        )
+        disposition = self._clean_choice(
+            body.get("disposition"), _DISPOSITIONS, "disposition"
+        )
         depth = self._clean_depth(body.get("insertion_depth"))
-        site = self._clean_choice(body.get("insertion_site"), _INSERTION_SITES, "insertion_site")
+        site = self._clean_choice(
+            body.get("insertion_site"), _INSERTION_SITES, "insertion_site"
+        )
         scale = self._clean_choice(body.get("cast_scale"), _CAST_SCALES, "cast_scale")
-        sources = self._clean_choice(body.get("fluid_sources"), _FLUID_SOURCES, "fluid_sources")
-        amount = self._clean_choice(body.get("fluid_amount"), _FLUID_AMOUNTS, "fluid_amount")
+        sources = self._clean_choice(
+            body.get("fluid_sources"), _FLUID_SOURCES, "fluid_sources"
+        )
+        amount = self._clean_choice(
+            body.get("fluid_amount"), _FLUID_AMOUNTS, "fluid_amount"
+        )
         if disposition:
             act = None
             fluid = None
@@ -495,7 +667,10 @@ class ReferenceLibrary:
             sources = None
             amount = None
         elif act is None:
-            if any(value is not None for value in (fluid, depth, site, scale, sources, amount)):
+            if any(
+                value is not None
+                for value in (fluid, depth, site, scale, sources, amount)
+            ):
                 raise ValueError("Human Act is required")
         else:
             if act == "fluid_result" and fluid != "subject":
@@ -508,8 +683,13 @@ class ReferenceLibrary:
                 raise ValueError("insertion site applies only to one_site_penetration")
             if (sources is None) != (amount is None):
                 raise ValueError("fluid volume needs both a source count and an amount")
-            if (sources is not None or amount is not None) and fluid not in ("visible", "subject"):
-                raise ValueError("fluid volume applies only when fluid is visible or the subject")
+            if (sources is not None or amount is not None) and fluid not in (
+                "visible",
+                "subject",
+            ):
+                raise ValueError(
+                    "fluid volume applies only when fluid is visible or the subject"
+                )
         raw_tags = body.get("corrected_tags") or []
         if isinstance(raw_tags, str):
             tags = [part.strip() for part in raw_tags.split(",") if part.strip()]
@@ -577,7 +757,11 @@ class ReferenceLibrary:
             self.ensure_schema(conn)
             for card in cards:
                 wrote = self._write_one_review(
-                    conn, card, catalog, partial=partial, preserve_locked=preserve_locked
+                    conn,
+                    card,
+                    catalog,
+                    partial=partial,
+                    preserve_locked=preserve_locked,
                 )
                 if wrote is not None:
                     saved.append(wrote)
@@ -594,26 +778,44 @@ class ReferenceLibrary:
         preserve_locked: bool,
     ) -> dict[str, Any] | None:
         record_id = card["record_id"]
-        existing = conn.execute(
-            "SELECT * FROM plate_depth_tags WHERE plate_id = ?",
-            (record_id,),
-        ).fetchone()
-        if preserve_locked and existing is not None and str(existing["review_status"]) == "locked":
+        canonical_id, _source_table, _sha, plate_file = self._resolve_plate_identity(
+            conn, record_id, catalog
+        )
+        existing = self._find_existing_depth_tag(
+            conn,
+            plate_id=canonical_id,
+            record_id=record_id,
+            plate_file=plate_file,
+        )
+        if (
+            preserve_locked
+            and existing is not None
+            and str(existing["review_status"]) == "locked"
+        ):
             return None
         merged = self._merge_partial(card, existing) if partial else card
         if merged["clear"]:
             if existing is not None and not partial:
-                conn.execute("DELETE FROM plate_depth_tags WHERE plate_id = ?", (record_id,))
+                conn.execute(
+                    "DELETE FROM plate_depth_tags WHERE plate_id = ?",
+                    (str(existing["plate_id"]),),
+                )
             elif partial:
                 return None
-            return self._saved_review_row(record_id, merged, datetime.now(UTC).isoformat())
-        changed, saved = self._upsert_correction(conn, merged, catalog, preserve_locked=False)
+            return self._saved_review_row(
+                record_id, merged, datetime.now(UTC).isoformat()
+            )
+        changed, saved = self._upsert_correction(
+            conn, merged, catalog, preserve_locked=False
+        )
         if not changed:
             return None
         return saved
 
     @staticmethod
-    def _merge_partial(card: dict[str, Any], existing: sqlite3.Row | None) -> dict[str, Any]:
+    def _merge_partial(
+        card: dict[str, Any], existing: sqlite3.Row | None
+    ) -> dict[str, Any]:
         """Legacy lines omit keys. An omitted key keeps the stored answer."""
         if existing is None:
             merged = dict(card)
@@ -712,10 +914,15 @@ class ReferenceLibrary:
                 record_id = str(row.get("record_id") or "").strip()
                 if record_id not in catalog:
                     continue
-                existing = conn.execute(
-                    "SELECT review_status FROM plate_depth_tags WHERE plate_id = ?",
-                    (record_id,),
-                ).fetchone()
+                canonical_id, _st, _sha, plate_file = self._resolve_plate_identity(
+                    conn, record_id, catalog
+                )
+                existing = self._find_existing_depth_tag(
+                    conn,
+                    plate_id=canonical_id,
+                    record_id=record_id,
+                    plate_file=plate_file,
+                )
                 if existing is not None and str(existing["review_status"]) == "locked":
                     continue
                 try:
@@ -736,41 +943,61 @@ class ReferenceLibrary:
         saved = self.commit_reviews([body])
         return saved[0]
 
-    def save_review_corrections(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def save_review_corrections(
+        self, items: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         """Atomically save one album of review cards into `plate_depth_tags`."""
         return self.commit_reviews(items)
 
-    def export_reviews_jsonl(self, out_path: Path | None = None) -> list[dict[str, Any]]:
+    def export_reviews_jsonl(
+        self, out_path: Path | None = None
+    ) -> list[dict[str, Any]]:
         """Dump all human tags/reviews from `plate_depth_tags` (optionally to JSONL)."""
         with self.connect() as conn:
             self.ensure_schema(conn)
             has_shoots = _table_exists(conn, "shoot_plates")
             has_plates = _table_exists(conn, "plates")
-            join_shoots = "LEFT JOIN shoot_plates sp ON sp.id = t.plate_id" if has_shoots else ""
-            join_plates = "LEFT JOIN plates p ON p.id = t.plate_id" if has_plates else ""
-            sidecar_select = (
-                "COALESCE(sp.depth_file, p.depth_file, '') AS depth_file, "
-                "COALESCE(sp.pose_file, p.pose_file, '') AS pose_file, "
-                "COALESCE(sp.outline_file, p.outline_file, '') AS outline_file"
-                if (has_shoots and has_plates)
-                else "'' AS depth_file, '' AS pose_file, '' AS outline_file"
+
+            def _sidecar_expr(col: str) -> str:
+                parts: list[str] = []
+                if has_shoots:
+                    parts.append(
+                        f"(SELECT sp.{col} FROM shoot_plates sp "
+                        "WHERE COALESCE(t.plate_file, '') != '' "
+                        "AND sp.plate_file = t.plate_file LIMIT 1)"
+                    )
+                    parts.append(
+                        f"(SELECT sp.{col} FROM shoot_plates sp WHERE sp.id = t.plate_id LIMIT 1)"
+                    )
+                if has_plates:
+                    parts.append(
+                        f"(SELECT p.{col} FROM plates p "
+                        "WHERE COALESCE(t.plate_file, '') != '' "
+                        "AND p.plate_file = t.plate_file LIMIT 1)"
+                    )
+                    parts.append(
+                        f"(SELECT p.{col} FROM plates p WHERE p.id = t.plate_id LIMIT 1)"
+                    )
+                parts.append("''")
+                return f"COALESCE({', '.join(parts)}) AS {col}"
+
+            sidecar_select = ", ".join(
+                _sidecar_expr(col) for col in ("depth_file", "pose_file", "outline_file")
             )
-            rows = conn.execute(
-                f"""
+            rows = conn.execute(f"""
                 SELECT t.*, {sidecar_select}
                 FROM plate_depth_tags t
-                {join_shoots}
-                {join_plates}
                 ORDER BY t.updated_at DESC
-                """
-            ).fetchall()
+                """).fetchall()
             records = [dict(r) for r in rows]
 
         if out_path is not None:
             dest = Path(out_path).resolve()
             dest.parent.mkdir(parents=True, exist_ok=True)
             lines = [json.dumps(rec, ensure_ascii=False) for rec in records]
-            dest.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+            dest.write_text(
+                "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8"
+            )
         return records
 
     def _resolve_maps_by_sha(
@@ -828,7 +1055,9 @@ class ReferenceLibrary:
 
             if not _table_exists(conn, "shoot_plates"):
                 raise ValueError("shoot_plates table is missing")
-            sp = conn.execute("SELECT * FROM shoot_plates WHERE id = ?", (clean_id,)).fetchone()
+            sp = conn.execute(
+                "SELECT * FROM shoot_plates WHERE id = ?", (clean_id,)
+            ).fetchone()
             if sp is None:
                 raise ValueError(f"Unknown Pool Plate {clean_id!r}")
 
@@ -836,13 +1065,25 @@ class ReferenceLibrary:
                 raise ValueError("plates table is missing")
 
             sha = str(sp["sha256"] or "").strip()
-            tag = conn.execute(
-                "SELECT act_group, disposition FROM plate_depth_tags WHERE plate_id = ?",
-                (clean_id,),
-            ).fetchone()
-            disposition = str(tag["disposition"] or "") if tag is not None else ""
-            act_group = str(tag["act_group"] or "").strip() if tag is not None else ""
-            if disposition in _DISPOSITIONS or act_group not in _CANONICAL_ACTS:
+            sp_plate_file = normalize_relative_posix(sp["plate_file"])
+            tag = self._find_existing_depth_tag(
+                conn,
+                plate_id=clean_id,
+                record_id=clean_id,
+                plate_file=sp_plate_file,
+            )
+            act_group = (
+                resolve_training_act(
+                    act_group=tag["act_group"],
+                    review_status=tag["review_status"],
+                    confidence_tier=tag["confidence_tier"],
+                    disposition=tag["disposition"],
+                    quality_tier=tag["quality_tier"],
+                )
+                if tag is not None
+                else None
+            )
+            if act_group is None:
                 raise ValueError("plate has no Training Act")
             if sha:
                 dup = conn.execute(
@@ -865,21 +1106,42 @@ class ReferenceLibrary:
                     (act_group,),
                 )
 
-            shoot_key = str(sp["shoot_key"] or "shoot").strip()
-            short_hash = (sha[:8] if sha else clean_id.replace(":", "_"))[:16]
-            base_anchor_id = f"{act_group}__{shoot_key}__{short_hash}"
-            anchor_id = base_anchor_id
-            slug = str(sp["canonical_slug"] or base_anchor_id)
+            from .organize import compute_canonical_slug
+
+            existing_slug = str(sp["canonical_slug"] or "").strip()
+            if existing_slug:
+                slug = existing_slug
+                anchor_id = existing_slug
+            else:
+                entry = {
+                    "axes": {
+                        "act_group": act_group,
+                        "visual_act": str(sp["visual_act"] or "plate"),
+                        "framing": "frame",
+                    },
+                    "act": act_group,
+                }
+                _group, slug = compute_canonical_slug(
+                    entry,
+                    sha or clean_id,
+                    seen_slugs=set(),
+                )
+                anchor_id = slug
             suffix = 1
+            base_slug = slug
             while (
-                conn.execute("SELECT 1 FROM plates WHERE id = ?", (anchor_id,)).fetchone()
+                conn.execute(
+                    "SELECT 1 FROM plates WHERE id = ?", (anchor_id,)
+                ).fetchone()
                 is not None
-                or conn.execute("SELECT 1 FROM plates WHERE canonical_slug = ?", (slug,)).fetchone()
+                or conn.execute(
+                    "SELECT 1 FROM plates WHERE canonical_slug = ?", (slug,)
+                ).fetchone()
                 is not None
             ):
                 suffix += 1
-                anchor_id = f"{base_anchor_id}__{suffix}"
-                slug = f"{base_anchor_id}__{suffix}"
+                slug = f"{base_slug}_{suffix}"
+                anchor_id = slug
 
             pose_file, depth_file, outline_file = self._resolve_maps_by_sha(
                 conn,
@@ -969,12 +1231,17 @@ class ReferenceLibrary:
             return []
 
         by_plate_id: dict[str, dict[str, Any]] = {}
+        by_plate_file: dict[str, dict[str, Any]] = {}
         if self.db_path.is_file():
             with self.connect() as conn:
                 if _table_exists(conn, "plate_depth_tags"):
                     self.ensure_schema(conn)
                     for r in conn.execute("SELECT * FROM plate_depth_tags").fetchall():
-                        by_plate_id[str(r["plate_id"])] = dict(r)
+                        rec = dict(r)
+                        by_plate_id[str(rec["plate_id"])] = rec
+                        pf = normalize_relative_posix(rec.get("plate_file"))
+                        if pf:
+                            by_plate_file[pf] = rec
 
         merged: list[dict[str, Any]] = []
         for row in raw_plates:
@@ -985,11 +1252,16 @@ class ReferenceLibrary:
             if flag and flag not in (row.get("flags") or []):
                 continue
             rid = str(row.get("record_id") or "")
-            tag_row = by_plate_id.get(rid)
+            raw_rel = normalize_relative_posix(
+                str(((row.get("paths") or {}).get("raw_rel")) or "")
+            )
+            tag_row = by_plate_id.get(rid) or (by_plate_file.get(raw_rel) if raw_rel else None)
             human: dict[str, Any] | None = None
             if tag_row is not None:
                 try:
-                    corr_tags = json.loads(str(tag_row.get("corrected_tags_json") or "[]"))
+                    corr_tags = json.loads(
+                        str(tag_row.get("corrected_tags_json") or "[]")
+                    )
                 except json.JSONDecodeError:
                     corr_tags = []
                 human = {
@@ -1006,8 +1278,10 @@ class ReferenceLibrary:
                     "depth_verdict": tag_row.get("depth_verdict") or None,
                     "outline_verdict": tag_row.get("outline_verdict") or None,
                     "notes": tag_row.get("notes") or None,
+                    "review_status": tag_row.get("review_status") or "draft",
+                    "quality_tier": tag_row.get("quality_tier") or None,
                     "written_by": tag_row.get("written_by") or "human_review",
-                    "confidence_tier": tag_row.get("confidence_tier") or "locked_human",
+                    "confidence_tier": tag_row.get("confidence_tier") or "verified_cpu",
                     "saved_at": tag_row.get("updated_at") or "",
                 }
             merged.append(
@@ -1037,6 +1311,34 @@ class ReferenceLibrary:
                 }
             )
         return merged
+
+    def depth_tagger_filters(self) -> DepthTaggerFacets:
+        """Global Depth Tagger facets and depth-tag stats. Does not scan a plate page."""
+        self.ensure_schema()
+        conn = self.connect()
+        try:
+            return load_tagger_facets(conn)
+        finally:
+            conn.close()
+
+    def depth_tagger_plates(self, query: PlatePage | None = None) -> TaggerPlatePage:
+        """One Depth Tagger page. count is the page length, not the match total."""
+        self.ensure_schema()
+        page = query if query is not None else PlatePage()
+        conn = self.connect()
+        try:
+            return load_tagger_plates(conn, page)
+        finally:
+            conn.close()
+
+    def depth_tag_stats(self) -> DepthTagStats:
+        """Depth-tag rollup returned with a tag write. A blank review status counts as draft."""
+        self.ensure_schema()
+        conn = self.connect()
+        try:
+            return load_depth_tag_stats(conn)
+        finally:
+            conn.close()
 
     def resolve_media_path(self, rel: str) -> Path:
         """Resolve a relative library image path safely via `path_guard`."""

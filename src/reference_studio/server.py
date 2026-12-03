@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,8 +21,13 @@ from aiohttp import web
 from PIL import Image
 
 from .acts import CANONICAL_ACTS
-from .library import ReferenceLibrary, default_ref_lib_root
-from .path_guard import PathTraversalError, is_loopback_remote, validate_relative_path
+from .library import DepthTaggerFacets, PlatePage, ReferenceLibrary, default_ref_lib_root
+from .path_guard import (
+    PathTraversalError,
+    is_loopback_remote,
+    normalize_relative_posix,
+    validate_relative_path,
+)
 from .route_helpers import ALLOWED_IMAGE_EXTENSIONS, error_response_for, parse_json_object
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -115,7 +119,7 @@ def _materialize_user_reviewed_link(
     quality_tier: str,
     stem: str,
 ) -> str:
-    """Hardlink (or copy) a locked source plate into user_reviewed/<bucket>/ non-destructively."""
+    """Hardlink (or copy) a locked source plate into user_reviewed/<bucket>/ without deleting it."""
     src_path, _ = validate_relative_path(plate_file, resolved_ref)
     if not src_path.is_file():
         raise FileNotFoundError(f"Source plate not found: {plate_file}")
@@ -142,70 +146,78 @@ def _materialize_user_reviewed_link(
     return rel_dest
 
 
-def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
-    row = conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-        (name,),
-    ).fetchone()
-    return row is not None
-
-
-def _query_stats(conn: sqlite3.Connection) -> dict[str, Any]:
-    total = conn.execute("SELECT COUNT(*) FROM plate_depth_tags").fetchone()[0]
-    by_depth = {str(d): 0 for d in range(1, 6)}
-    for row in conn.execute(
-        "SELECT depth_level, COUNT(*) AS n FROM plate_depth_tags "
-        "WHERE depth_level IS NOT NULL GROUP BY depth_level"
-    ):
-        by_depth[str(row["depth_level"])] = int(row["n"])
-    by_quality: dict[str, int] = {}
-    for row in conn.execute(
-        "SELECT quality_tier, COUNT(*) AS n FROM plate_depth_tags "
-        "WHERE COALESCE(quality_tier, '') != '' GROUP BY quality_tier"
-    ):
-        by_quality[str(row["quality_tier"])] = int(row["n"])
-    by_site: dict[str, int] = {}
-    for row in conn.execute(
-        "SELECT act_site, COUNT(*) AS n FROM plate_depth_tags "
-        "WHERE COALESCE(act_site, '') != '' GROUP BY act_site"
-    ):
-        by_site[str(row["act_site"])] = int(row["n"])
-    by_status = {s: 0 for s in REVIEW_STATUSES}
-    for row in conn.execute(
-        "SELECT COALESCE(NULLIF(review_status, ''), 'draft') AS st, COUNT(*) AS n "
-        "FROM plate_depth_tags GROUP BY st"
-    ):
-        by_status[str(row["st"])] = int(row["n"])
-    return {
-        "total_tagged": int(total),
-        "by_depth": by_depth,
-        "by_quality": by_quality,
-        "by_site": by_site,
-        "by_status": by_status,
-    }
-
-
 def _img_url(rel: str | None) -> str:
     clean = str(rel or "").strip()
     return f"/api/image?file={quote(clean)}" if clean else ""
 
 
+def _filters_payload(facets: DepthTaggerFacets) -> dict[str, Any]:
+    return {
+        "act_groups": [
+            {"act_group": row.act_group, "count": row.count} for row in facets.act_groups
+        ],
+        "shoots": [
+            {
+                "shoot_key": row.shoot_key,
+                "count": row.count,
+                "profile": row.profile,
+                "cover_url": _img_url(row.cover),
+            }
+            for row in facets.shoots
+        ],
+        "profiles": [
+            {"profile": row.profile, "atlas_linked": row.atlas_linked, "count": row.count}
+            for row in facets.profiles
+        ],
+        "triage_stats": dict(facets.triage_stats),
+        "stats": facets.stats.as_dict(),
+    }
+
+
 def _build_ui_html() -> str:
     template_path = WEB_DIR / "depth_tagger_ui.html"
     html = template_path.read_text(encoding="utf-8")
+    site_short = {
+        "vaginal_single": "Vaginal",
+        "anal_single": "Anal",
+        "oral_single": "Oral",
+        "multi_site": "Multi",
+        "non_penetrative": "None",
+    }
+    angle_short = {
+        "pov": "POV",
+        "doggy_rear": "Rear",
+        "side_profile": "Side",
+        "front_missionary": "Front",
+        "cowgirl_top": "Top",
+        "closeup_macro": "Macro",
+    }
+    quality_short = {
+        "gold_reference": "Gold",
+        "studio_ok": "OK",
+        "lived_in_accurate": "Lived-in",
+        "occluded_skip": "Skip",
+        "reject_bad": "Reject",
+    }
     depth_buttons = "\n".join(
-        f'<button type="button" class="chip depth-btn" data-depth="{k}" title="Key {k}">'
-        f"<span>{label}</span></button>"
+        f'<button type="button" class="chip depth-btn" data-depth="{k}" title="{label}">'
+        f"<span>{k}</span></button>"
         for k, label in DEPTH_LEVELS.items()
     )
     site_buttons = "\n".join(
-        f'<button type="button" class="chip" data-site="{s}">{s}</button>' for s in ACT_SITES
+        f'<button type="button" class="chip" data-site="{s}" title="{s}">'
+        f"{site_short.get(s, s)}</button>"
+        for s in ACT_SITES
     )
     angle_buttons = "\n".join(
-        f'<button type="button" class="chip" data-angle="{a}">{a}</button>' for a in CAMERA_ANGLES
+        f'<button type="button" class="chip" data-angle="{a}" title="{a}">'
+        f"{angle_short.get(a, a)}</button>"
+        for a in CAMERA_ANGLES
     )
     qual_buttons = "\n".join(
-        f'<button type="button" class="chip" data-quality="{q}">{q}</button>' for q in QUALITY_TIERS
+        f'<button type="button" class="chip" data-quality="{q}" title="{q}">'
+        f"{quality_short.get(q, q)}</button>"
+        for q in QUALITY_TIERS
     )
     sec_buttons = "\n".join(
         f'<button type="button" class="chip" data-sec-act="{a}">{a}</button>'
@@ -332,202 +344,26 @@ def create_app(
     @routes.get("/api/filters")
     async def get_filters(request: web.Request) -> web.Response:
         del request
-
-        def _read() -> dict[str, Any]:
-            with lib.connect() as conn:
-                has_shoots = _table_exists(conn, "shoot_plates")
-                has_catalog = _table_exists(conn, "plates")
-                group_counts: dict[str, int] = {}
-                if has_shoots:
-                    for r in conn.execute(
-                        "SELECT COALESCE(act_group, 'uncategorized') AS ag, COUNT(*) AS n "
-                        "FROM shoot_plates GROUP BY ag"
-                    ):
-                        group_counts[str(r["ag"])] = group_counts.get(str(r["ag"]), 0) + int(r["n"])
-                if has_catalog:
-                    dedupe_clause = (
-                        "WHERE COALESCE(p.sha256, '') = '' OR p.sha256 NOT IN "
-                        "(SELECT sha256 FROM shoot_plates WHERE COALESCE(sha256, '') != '')"
-                        if has_shoots
-                        else ""
-                    )
-                    for r in conn.execute(
-                        f"SELECT COALESCE(p.act_group, 'uncategorized') AS ag, COUNT(*) AS n "
-                        f"FROM plates p {dedupe_clause} GROUP BY ag"
-                    ):
-                        group_counts[str(r["ag"])] = group_counts.get(str(r["ag"]), 0) + int(r["n"])
-
-                act_groups = [
-                    {"act_group": ag, "count": cnt}
-                    for ag, cnt in sorted(group_counts.items(), key=lambda kv: (-kv[1], kv[0]))
-                ]
-                shoots = (
-                    [
-                        {"shoot_key": str(r["shoot_key"]), "count": int(r["n"])}
-                        for r in conn.execute(
-                            "SELECT shoot_key, COUNT(*) AS n FROM shoot_plates "
-                            "GROUP BY shoot_key ORDER BY n DESC"
-                        )
-                    ]
-                    if has_shoots
-                    else []
-                )
-                profiles: list[dict[str, Any]] = []
-                triage_stats: dict[str, int] = {}
-                if _table_exists(conn, "plate_metadata_audit"):
-                    for r in conn.execute(
-                        """
-                        SELECT resolved_profile, MAX(atlas_linked) AS atlas_linked,
-                               COUNT(DISTINCT sha256) AS n
-                        FROM plate_metadata_audit
-                        WHERE COALESCE(resolved_profile, '') != ''
-                        GROUP BY resolved_profile
-                        ORDER BY n DESC
-                        LIMIT 60
-                        """
-                    ):
-                        profiles.append(
-                            {
-                                "profile": str(r["resolved_profile"]),
-                                "atlas_linked": bool(r["atlas_linked"]),
-                                "count": int(r["n"]),
-                            }
-                        )
-                    for r in conn.execute(
-                        """
-                        SELECT COALESCE(NULLIF(cpu_triage_flag, ''), 'keep') AS flag,
-                               COUNT(DISTINCT sha256) AS n
-                        FROM plate_metadata_audit
-                        GROUP BY flag
-                        """
-                    ):
-                        triage_stats[str(r["flag"])] = int(r["n"])
-                return {
-                    "act_groups": act_groups,
-                    "shoots": shoots,
-                    "profiles": profiles,
-                    "triage_stats": triage_stats,
-                    "stats": _query_stats(conn),
-                }
-
-        data = await asyncio.to_thread(_read)
-        return web.json_response(data, status=200)
+        facets = await asyncio.to_thread(lib.depth_tagger_filters)
+        return web.json_response(_filters_payload(facets), status=200)
 
     @routes.get("/api/plates")
     async def get_plates(request: web.Request) -> web.Response:
-        act_group = str(request.query.get("act_group") or "").strip()
-        shoot_key = str(request.query.get("shoot_key") or "").strip()
-        profile = str(request.query.get("profile") or "").strip()
-        has_depth = str(request.query.get("has_depth") or "0") == "1"
-        multi_use_only = str(request.query.get("multi_use_only") or "0") == "1"
-        hide_bursts = str(request.query.get("hide_bursts") or "0") == "1"
-        raw_status = str(request.query.get("status_filter") or "").strip().lower()
-        if not raw_status:
-            is_untagged = str(request.query.get("untagged_only") or "0") == "1"
-            raw_status = "untagged" if is_untagged else "all"
-        source = str(request.query.get("source") or "all").strip().lower()
         try:
-            limit = max(1, min(500, int(request.query.get("limit") or 200)))
-            offset = max(0, int(request.query.get("offset") or 0))
-        except ValueError:
-            return web.json_response({"error": "Invalid limit/offset"}, status=400)
-
-        def _append_status_clause(clauses: list[str], params: list[Any]) -> None:
-            if raw_status == "untagged":
-                clauses.append("t.plate_id IS NULL")
-            elif raw_status in REVIEW_STATUSES:
-                clauses.append("t.review_status = ?")
-                params.append(raw_status)
-
-        def _query() -> list[dict[str, Any]]:
-            with lib.connect() as conn:
-                has_shoots = _table_exists(conn, "shoot_plates")
-                has_catalog = _table_exists(conn, "plates")
-                union_parts: list[str] = []
-                if source in ("all", "shoots") and has_shoots:
-                    union_parts.append(
-                        """
-                        SELECT sp.id, 'shoot_plates' AS source_table, sp.shoot_key,
-                               sp.act_group, sp.visual_act, sp.plate_file,
-                               sp.pose_file, sp.depth_file, sp.sha256
-                        FROM shoot_plates sp
-                        """
-                    )
-                if source in ("all", "catalog") and has_catalog and not shoot_key:
-                    dedupe = (
-                        "WHERE COALESCE(p.sha256, '') = '' OR p.sha256 NOT IN "
-                        "(SELECT sha256 FROM shoot_plates WHERE COALESCE(sha256, '') != '')"
-                        if (source == "all" and has_shoots)
-                        else ""
-                    )
-                    union_parts.append(
-                        f"""
-                        SELECT p.id, 'plates' AS source_table,
-                               COALESCE(p.source_profile, '') AS shoot_key,
-                               p.act_group, p.visual_act, p.plate_file,
-                               p.pose_file, p.depth_file, p.sha256
-                        FROM plates p
-                        {dedupe}
-                        """
-                    )
-                if not union_parts:
-                    return []
-
-                clauses: list[str] = []
-                params: list[Any] = []
-                if act_group:
-                    clauses.append("u.act_group = ?")
-                    params.append(act_group)
-                if shoot_key:
-                    clauses.append("u.shoot_key = ?")
-                    params.append(shoot_key)
-                if has_depth:
-                    clauses.append("COALESCE(u.depth_file, '') != ''")
-                if profile == "atlas_only":
-                    clauses.append("COALESCE(ma.atlas_linked, 0) = 1")
-                elif profile:
-                    clauses.append("ma.resolved_profile = ?")
-                    params.append(profile)
-                if multi_use_only:
-                    clauses.append("COALESCE(ma.is_multi_use, 0) = 1")
-                if hide_bursts:
-                    clauses.append("COALESCE(ma.cpu_triage_flag, 'keep') != 'near_dup_burst'")
-                _append_status_clause(clauses, params)
-                where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-                sql = f"""
-                    WITH unified AS (
-                        {" UNION ALL ".join(union_parts)}
-                    )
-                    SELECT u.id, u.source_table, u.shoot_key, u.act_group,
-                           u.visual_act, u.plate_file, u.pose_file, u.depth_file,
-                           u.sha256, t.act_site, t.depth_level, t.camera_angle,
-                           t.quality_tier, t.notes, t.annotations_json,
-                           COALESCE(t.review_status, '') AS review_status,
-                           COALESCE(t.locked_export_file, '') AS locked_export_file,
-                           COALESCE(t.confirmed_secondary_acts_json, '[]')
-                               AS confirmed_secondary_acts_json,
-                           COALESCE(ma.resolved_profile, '') AS resolved_profile,
-                           COALESCE(ma.atlas_linked, 0) AS atlas_linked,
-                           COALESCE(ma.atlas_slug, '') AS atlas_slug,
-                           COALESCE(ma.secondary_acts_json, '[]') AS secondary_acts_json,
-                           COALESCE(ma.cpu_triage_flag, 'keep') AS cpu_triage_flag,
-                           ma.laplacian_var
-                    FROM unified u
-                    LEFT JOIN plate_depth_tags t ON t.plate_id = u.id
-                    LEFT JOIN plate_metadata_audit ma ON ma.plate_id = u.id
-                    {where}
-                    ORDER BY COALESCE(u.depth_file, '') != '' DESC,
-                             u.shoot_key, u.id
-                    LIMIT ? OFFSET ?
-                """
-                rows_out = [dict(r) for r in conn.execute(sql, [*params, limit, offset])]
-                for item in rows_out:
-                    item["plate_url"] = _img_url(item.get("plate_file"))
-                    item["depth_url"] = _img_url(item.get("depth_file"))
-                return rows_out
-
-        plates = await asyncio.to_thread(_query)
-        return web.json_response({"count": len(plates), "plates": plates}, status=200)
+            page = PlatePage.from_query(request.query)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        try:
+            result = await asyncio.to_thread(lib.depth_tagger_plates, page)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        plates: list[dict[str, Any]] = []
+        for row in result.plates:
+            item = row.as_dict()
+            item["plate_url"] = _img_url(item.get("plate_file"))
+            item["depth_url"] = _img_url(item.get("depth_file"))
+            plates.append(item)
+        return web.json_response({"count": result.count, "plates": plates}, status=200)
 
     @routes.get("/api/image")
     async def get_image(request: web.Request) -> web.Response:
@@ -556,7 +392,7 @@ def create_app(
         plate_id = str(body.get("plate_id") or "").strip()
         source_table = str(body.get("source_table") or "shoot_plates").strip()
         sha256 = str(body.get("sha256") or "").strip()
-        plate_file = str(body.get("plate_file") or "").strip()
+        plate_file = normalize_relative_posix(str(body.get("plate_file") or "").strip())
         if not plate_id or not plate_file:
             return web.json_response({"error": "Missing plate_id or plate_file"}, status=400)
 
@@ -609,19 +445,23 @@ def create_app(
         masks_dir = (resolved_ref / "maps" / "depth_tags").resolve()
         saved_masks: dict[str, str] = {}
 
-        def _save_and_upsert() -> tuple[dict[str, Any], str]:
-            user_rev_root = (resolved_ref / "user_reviewed").resolve()
+        def _save_and_upsert() -> tuple[str, str]:
             now_iso = datetime.now(UTC).isoformat()
             with lib.connect() as conn:
                 existing = conn.execute(
                     """
-                    SELECT insertion_mask_file, shaft_mask_file, fluid_mask_file,
+                    SELECT plate_id, insertion_mask_file, shaft_mask_file, fluid_mask_file,
                            avoid_mask_file, locked_export_file,
                            confirmed_secondary_acts_json
-                    FROM plate_depth_tags WHERE plate_id = ?
+                    FROM plate_depth_tags
+                    WHERE plate_id = ?
+                       OR (COALESCE(plate_file, '') != '' AND plate_file = ?)
+                    ORDER BY (plate_id = ?) DESC, updated_at DESC
+                    LIMIT 1
                     """,
-                    (plate_id,),
+                    (plate_id, plate_file, plate_id),
                 ).fetchone()
+                target_plate_id = str(existing["plate_id"]) if existing else plate_id
                 sec_str = (
                     sec_str_payload
                     if has_sec_field
@@ -663,6 +503,7 @@ def create_app(
                         final_masks[suffix] = old_rel
 
                 old_locked = str(existing["locked_export_file"] or "").strip() if existing else ""
+                effective_plate_file = plate_file
                 if review_status == "locked":
                     locked_export_file = _materialize_user_reviewed_link(
                         resolved_ref,
@@ -674,11 +515,11 @@ def create_app(
                     )
                 else:
                     locked_export_file = ""
-
                 if old_locked and old_locked != locked_export_file:
                     try:
                         stale_link, _ = validate_relative_path(old_locked, resolved_ref)
-                        if user_rev_root in stale_link.parents:
+                        user_rev_root = (resolved_ref / "user_reviewed").resolve()
+                        if user_rev_root in stale_link.resolve().parents:
                             stale_link.unlink(missing_ok=True)
                     except (PathTraversalError, OSError):
                         pass
@@ -716,10 +557,10 @@ def create_app(
                         updated_at = excluded.updated_at
                     """,
                     (
-                        plate_id,
+                        target_plate_id,
                         source_table,
                         sha256,
-                        plate_file,
+                        effective_plate_file,
                         act_group,
                         act_site,
                         depth_level,
@@ -742,12 +583,13 @@ def create_app(
                     ),
                 )
                 conn.commit()
-                return _query_stats(conn), locked_export_file
+                return locked_export_file, effective_plate_file
 
         try:
-            stats, locked_file = await asyncio.to_thread(_save_and_upsert)
-        except (ValueError, PathTraversalError, FileNotFoundError) as exc:
+            locked_file, effective_plate = await asyncio.to_thread(_save_and_upsert)
+        except (ValueError, PathTraversalError, FileNotFoundError, FileExistsError) as exc:
             return web.json_response({"error": str(exc)}, status=400)
+        stats = await asyncio.to_thread(lib.depth_tag_stats)
 
         return web.json_response(
             {
@@ -756,7 +598,7 @@ def create_app(
                 "review_status": review_status,
                 "locked_export_file": locked_file,
                 "saved_masks": saved_masks,
-                "stats": stats,
+                "stats": stats.as_dict(),
             },
             status=200,
         )

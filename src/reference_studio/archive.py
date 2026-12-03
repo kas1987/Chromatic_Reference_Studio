@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .library import ReferenceLibrary, default_ref_lib_root
-from .path_guard import PathTraversalError, validate_relative_path
+from .path_guard import PathTraversalError, normalize_relative_posix, validate_relative_path
 
 DEFAULT_FLAGS: tuple[str, ...] = ("near_dup_burst", "low_sharpness")
 SCHEMA_VERSION = "1.0.0"
@@ -69,14 +69,25 @@ def _collect_candidates(
 
     locked_ids: set[str] = set()
     locked_shas: set[str] = set()
+    locked_files: set[str] = set()
     if _table_exists(conn, "plate_depth_tags"):
+        dcols = set(_table_columns(conn, "plate_depth_tags"))
+        where_locked = (
+            "WHERE review_status = 'locked' OR confidence_tier = 'locked_human'"
+            if "confidence_tier" in dcols
+            else "WHERE review_status = 'locked'"
+        )
+        file_sel = "plate_file" if "plate_file" in dcols else "'' AS plate_file"
         for r in conn.execute(
-            "SELECT plate_id, sha256 FROM plate_depth_tags WHERE review_status = 'locked'"
+            f"SELECT plate_id, sha256, {file_sel} FROM plate_depth_tags {where_locked}"
         ):
             if r["plate_id"]:
                 locked_ids.add(str(r["plate_id"]))
             if r["sha256"]:
                 locked_shas.add(str(r["sha256"]))
+            pf = normalize_relative_posix(r["plate_file"])
+            if pf:
+                locked_files.add(pf)
 
     placeholders = ",".join("?" for _ in flags)
     raw_rows: list[dict[str, Any]] = []
@@ -108,7 +119,8 @@ def _collect_candidates(
     for rec in raw_rows:
         pid = str(rec["id"])
         sha = str(rec.get("sha256") or "")
-        if pid in locked_ids or (sha and sha in locked_shas):
+        pf = normalize_relative_posix(rec.get("plate_file"))
+        if pid in locked_ids or (sha and sha in locked_shas) or (pf and pf in locked_files):
             skipped_locked.append(
                 {
                     "plate_id": pid,
