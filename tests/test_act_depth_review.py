@@ -318,3 +318,56 @@ def test_build_sidecars_batch_and_cli_fill_sidecars(
     )
     direct = fill_act_depth_sidecars(ref_lib, limit=1)
     assert direct["skipped"] >= 1
+
+
+def test_numpy_import_independent_of_opencv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Custom array and tensor conversion must work when OpenCV is not installed."""
+    import builtins
+    import importlib
+
+    import reference_studio.act_depth as act_depth
+
+    real_import = builtins.__import__
+
+    def guarded(name, globals=None, locals=None, fromlist=(), level=0):  # noqa: A002
+        if name == "cv2":
+            raise ImportError("opencv is absent")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", guarded)
+    reloaded = importlib.reload(act_depth)
+    try:
+        assert reloaded.np is not None
+        assert reloaded.cv2 is None
+        array = np.zeros((2, 3, 3), dtype=np.uint8)
+        array[0, 0] = (8, 9, 10)
+        image = reloaded._coerce_pil_image(array)
+        assert image.size == (3, 2)
+        assert image.getpixel((0, 0)) == (8, 9, 10)
+
+        class _Tensor:
+            def __init__(self, arr: np.ndarray) -> None:
+                self.arr = arr
+
+            def unsqueeze(self, _axis: int) -> _Tensor:
+                return self
+
+        class _Torch:
+            @staticmethod
+            def from_numpy(arr: np.ndarray) -> _Tensor:
+                return _Tensor(arr)
+
+        real_import_module = reloaded.importlib.import_module
+
+        def import_module(name: str):
+            if name == "torch":
+                return _Torch
+            return real_import_module(name)
+
+        monkeypatch.setattr(reloaded.importlib, "import_module", import_module)
+        tensor = reloaded._to_comfy_image_tensor(Image.new("RGB", (2, 2), (1, 2, 3)))
+        assert tensor.arr.shape == (2, 2, 3)
+        assert tensor.arr.dtype == np.float32
+    finally:
+        monkeypatch.undo()
+        importlib.reload(act_depth)

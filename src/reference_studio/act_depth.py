@@ -22,10 +22,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import cv2
-import numpy as np
 from aiohttp import web
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
+
+# Triage extras — keep optional so :8199 Act-Depth HTML/API routes still mount
+# when opencv/numpy are not installed (map-metric helpers raise on use).
+# NumPy and OpenCV are independent: tensor conversion needs only NumPy.
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - exercised when triage extra is absent
+    np = None  # type: ignore[assignment]
+try:
+    import cv2
+except ImportError:  # pragma: no cover - exercised when triage extra is absent
+    cv2 = None  # type: ignore[assignment]
 
 from .acts import CANONICAL_ACTS, normalize_act_bucket
 from .library import ReferenceLibrary, default_ref_lib_root
@@ -97,12 +107,31 @@ def _confidence(
     }
 
 
-def _read_gray(path: Path) -> np.ndarray | None:
+def _require_numpy() -> Any:
+    if np is None:
+        raise ModuleNotFoundError(
+            "numpy is required for image tensor conversion; "
+            "install with: uv sync --extra triage"
+        )
+    return np
+
+
+def _require_cv_stack() -> tuple[Any, Any]:
+    if cv2 is None or np is None:
+        raise ModuleNotFoundError(
+            "opencv-python-headless and numpy are required for map metrics; "
+            "install with: uv sync --extra triage"
+        )
+    return cv2, np
+
+
+def _read_gray(path: Path) -> Any | None:
+    _, numpy = _require_cv_stack()
     if not path.is_file():
         return None
     try:
         with Image.open(path) as opened:
-            arr = np.asarray(opened.convert("L"), dtype=np.float32)
+            arr = numpy.asarray(opened.convert("L"), dtype=numpy.float32)
         if arr.size == 0:
             return None
         return arr
@@ -110,11 +139,12 @@ def _read_gray(path: Path) -> np.ndarray | None:
         return None
 
 
-def _map_metrics(gray: np.ndarray) -> dict[str, float]:
-    lap = cv2.Laplacian(gray, cv2.CV_32F)
-    lap_var = float(np.var(lap))
-    std = float(np.std(gray))
-    p10, p50, p90 = [float(x) for x in np.percentile(gray, [10, 50, 90])]
+def _map_metrics(gray: Any) -> dict[str, float]:
+    opencv, numpy = _require_cv_stack()
+    lap = opencv.Laplacian(gray, opencv.CV_32F)
+    lap_var = float(numpy.var(lap))
+    std = float(numpy.std(gray))
+    p10, p50, p90 = [float(x) for x in numpy.percentile(gray, [10, 50, 90])]
     return {
         "laplacian_var": round(lap_var, 3),
         "std": round(std, 3),
@@ -122,16 +152,17 @@ def _map_metrics(gray: np.ndarray) -> dict[str, float]:
         "p50": round(p50, 3),
         "p90": round(p90, 3),
         "dynamic_range": round(p90 - p10, 3),
-        "mean": round(float(np.mean(gray)), 3),
+        "mean": round(float(numpy.mean(gray)), 3),
     }
 
 
-def _outline_edge_density(gray: np.ndarray) -> float:
-    gx = cv2.Sobel(gray, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray, cv2.CV_32F, 0, 1, ksize=3)
-    mag = np.hypot(gx, gy)
-    thresh = float(np.percentile(mag, 92))
-    return round(float(np.mean(mag > max(8.0, thresh)) * 100.0), 4)
+def _outline_edge_density(gray: Any) -> float:
+    opencv, numpy = _require_cv_stack()
+    gx = opencv.Sobel(gray, opencv.CV_32F, 1, 0, ksize=3)
+    gy = opencv.Sobel(gray, opencv.CV_32F, 0, 1, ksize=3)
+    mag = numpy.hypot(gx, gy)
+    thresh = float(numpy.percentile(mag, 92))
+    return round(float(numpy.mean(mag > max(8.0, thresh)) * 100.0), 4)
 
 
 def find_existing_maps(root: Path, plate_rel: str | Path) -> tuple[str, str]:
@@ -814,7 +845,7 @@ def check_router_status(
     }
 
 
-def _coerce_pil_image(image: Image.Image | str | Path | np.ndarray | Any) -> Image.Image:
+def _coerce_pil_image(image: Image.Image | str | Path | Any) -> Image.Image:
     if isinstance(image, Image.Image):
         return image.copy()
     if isinstance(image, (str, Path)):
@@ -825,7 +856,7 @@ def _coerce_pil_image(image: Image.Image | str | Path | np.ndarray | Any) -> Ima
         if arr.ndim == 4:
             arr = arr[0]
         image = arr
-    if isinstance(image, np.ndarray):
+    if np is not None and isinstance(image, np.ndarray):
         arr = image
         if arr.dtype != np.uint8:
             max_val = float(arr.max()) if arr.size else 0.0
@@ -856,8 +887,9 @@ def _generate_cpu_depth_fallback(image: Image.Image, *, size: tuple[int, int]) -
 
 
 def _to_comfy_image_tensor(image: Image.Image) -> Any:
+    numpy = _require_numpy()
     torch_mod = importlib.import_module("torch")
-    arr = np.asarray(image.convert("RGB"), dtype=np.float32) / 255.0
+    arr = numpy.asarray(image.convert("RGB"), dtype=numpy.float32) / 255.0
     return torch_mod.from_numpy(arr).unsqueeze(0)
 
 
