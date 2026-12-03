@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import inspect
+import sqlite3
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -339,6 +340,10 @@ def create_app(
             result = await asyncio.to_thread(lib.commit_depth_tag, body)
         except (ValueError, PathTraversalError, FileNotFoundError, FileExistsError) as exc:
             return web.json_response({"error": str(exc)}, status=400)
+        except sqlite3.Error as exc:
+            return web.json_response({"error": str(exc)}, status=409)
+        except OSError as exc:
+            return web.json_response({"error": str(exc)}, status=409)
         return web.json_response(result, status=200)
 
     @routes.get("/api/export")

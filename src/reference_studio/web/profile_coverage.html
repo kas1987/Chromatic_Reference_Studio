@@ -117,20 +117,43 @@ function draw() {
     return !want || (p.flags || []).includes(want);
   });
   countEl.textContent = `${shown.length} of ${profiles.length}`;
-  rowsEl.innerHTML = shown.map(p => {
+  rowsEl.replaceChildren();
+  for (const p of shown) {
+    const tr = document.createElement("tr");
+    tr.className = "border-b border-border align-top tabular-nums";
+    const name = document.createElement("td");
+    name.className = "px-3 py-2";
+    if ((p.flags || []).includes("general_overkill")) name.classList.add("text-[#fbbf24]");
+    name.textContent = p.atlas_slug || "(no profile)";
+    const linkCell = document.createElement("td");
+    linkCell.className = "px-3 py-2";
     const link = p.atlas_link && p.atlas_link.value ? p.atlas_link.value : "abstained";
-    const lane = (p.atlas_lane_review ? " lane review" : "");
-    const uses = (p.untested_lane_uses || []).map(u => u.value).join(", ");
-    const tagged = (p.tagged_acts || []).map(act => {
-      const row = p.acts[act];
+    const lane = p.atlas_lane_review ? " lane review" : "";
+    linkCell.textContent = `${link}${lane}`;
+    const best = document.createElement("td");
+    best.className = "px-3 py-2";
+    best.textContent = String(p.best_plates ?? "");
+    const general = document.createElement("td");
+    general.className = "px-3 py-2";
+    general.textContent = String(p.general_plates ?? "");
+    const tagged = document.createElement("td");
+    tagged.className = "px-3 py-2";
+    (p.tagged_acts || []).forEach((act, i) => {
+      if (i) tagged.appendChild(document.createElement("br"));
+      const row = (p.acts && p.acts[act]) || {};
       const bits = [];
       if (row.best_band !== "absent") bits.push(`best ${row.best} ${row.best_band}`);
       if (row.general_band !== "absent") bits.push(`general ${row.general} ${row.general_band}`);
-      return `${act}: ${bits.join(", ")}`;
-    }).join("<br>");
-    const name = (p.flags || []).includes("general_overkill") ? "text-[#fbbf24]" : "";
-    return `<tr class="border-b border-border align-top tabular-nums"><td class="px-3 py-2 ${name}">${p.atlas_slug || "(no profile)"}</td><td class="px-3 py-2">${link}${lane}</td><td class="px-3 py-2">${p.best_plates}</td><td class="px-3 py-2">${p.general_plates}</td><td class="px-3 py-2">${tagged}</td><td class="px-3 py-2 text-content-muted">${uses}</td></tr>`;
-  }).join("");
+      const line = document.createElement("span");
+      line.textContent = `${act}: ${bits.join(", ")}`;
+      tagged.appendChild(line);
+    });
+    const uses = document.createElement("td");
+    uses.className = "px-3 py-2 text-content-muted";
+    uses.textContent = (p.untested_lane_uses || []).map((u) => u.value).join(", ");
+    tr.append(name, linkCell, best, general, tagged, uses);
+    rowsEl.appendChild(tr);
+  }
 }
 
 filter.addEventListener("change", draw);

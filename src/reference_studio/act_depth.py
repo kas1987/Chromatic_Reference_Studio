@@ -1292,6 +1292,9 @@ def mount_act_depth_routes(
         from urllib.parse import urlencode
 
         params = {str(k): str(v) for k, v in request.query.items()}
+        act = str(params.get("act") or "").strip()
+        if act and not str(params.get("act_group") or "").strip():
+            params["act_group"] = act
         params["from"] = "act-depth"
         raise web.HTTPFound(location="/?" + urlencode(params))
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
@@ -392,3 +393,50 @@ async def test_act_depth_write_endpoints_reject_non_loopback(tmp_path: Path) -> 
         req = make_mocked_request("POST", path).clone(remote="10.0.0.5")
         resp = await handlers[path](req)  # type: ignore[operator]
         assert resp.status == 403
+
+
+def _redirect_query(location: str) -> dict[str, list[str]]:
+    parsed = urlparse(location)
+    assert parsed.path == "/"
+    return parse_qs(parsed.query)
+
+
+@pytest.mark.asyncio
+async def test_old_act_depth_links_open_the_same_plate(tmp_path: Path) -> None:
+    """Old Act-Depth and Review links land on the tagger with the plate query kept."""
+    lib = _seed_review_library(
+        tmp_path,
+        [{"record_id": "shoot/plate", "shoot_key": "shoot", "act_group": "oral"}],
+    )
+    app = create_app(db_path=lib.db_path, ref_lib_root=lib.ref_lib_root)
+
+    async with TestClient(TestServer(app)) as client:
+        for path in ("/act-depth", "/review"):
+            resp = await client.get(
+                path,
+                params={"shoot": "shoot", "plate": "shoot/plate", "act": "oral"},
+                allow_redirects=False,
+            )
+            assert resp.status == 302
+            query = _redirect_query(resp.headers["Location"])
+            assert query["shoot"] == ["shoot"]
+            assert query["plate"] == ["shoot/plate"]
+            assert query["act"] == ["oral"]
+            assert query["act_group"] == ["oral"]
+
+        kept = await client.get(
+            "/review",
+            params={
+                "shoot": "shoot",
+                "plate": "shoot/plate",
+                "act": "oral",
+                "act_group": "fluid_result",
+            },
+            allow_redirects=False,
+        )
+        assert kept.status == 302
+        kept_query = _redirect_query(kept.headers["Location"])
+        assert kept_query["act"] == ["oral"]
+        assert kept_query["act_group"] == ["fluid_result"]
+        assert kept_query["shoot"] == ["shoot"]
+        assert kept_query["plate"] == ["shoot/plate"]

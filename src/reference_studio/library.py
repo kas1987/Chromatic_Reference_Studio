@@ -56,6 +56,8 @@ QUALITY_TIERS: tuple[str, ...] = (
 )
 REVIEW_STATUSES: tuple[str, ...] = ("draft", "review_queue", "locked")
 _MAX_MASK_B64_BYTES = 16 * 1024 * 1024
+_MAX_MASK_PIXELS = 16_777_216
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 _DEPTH_TAG_SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS plate_depth_tags (
@@ -136,6 +138,40 @@ _SHOOTS_PROVENANCE_COLUMNS: tuple[tuple[str, str], ...] = (
 )
 
 
+def _legal_depths_for_site(act_site: str) -> tuple[int, ...] | None:
+    """Depths the tagger UI allows for an anatomical site. None means 1..5 only."""
+    if not act_site:
+        return None
+    if act_site == "non_penetrative":
+        return (1,)
+    if act_site == "oral_single":
+        return (1, 2, 3)
+    return (1, 2, 3, 4, 5)
+
+
+def _blocked_secondary_acts(act_site: str, primary: str) -> frozenset[str]:
+    """Secondary acts the tagger UI blocks for this site and Human Act."""
+    blocked: set[str] = set()
+    if primary:
+        blocked.add(primary)
+    if not act_site or act_site in ("non_penetrative", "oral_single"):
+        blocked.update(("one_site_penetration", "multi_insertion"))
+    elif act_site in ("vaginal_single", "anal_single"):
+        blocked.add("multi_insertion")
+    elif act_site == "multi_site":
+        blocked.add("one_site_penetration")
+    return frozenset(blocked)
+
+
+def _png_ihdr_size(blob: bytes) -> tuple[int | None, int | None]:
+    """Read PNG width and height from IHDR without decoding pixels."""
+    if len(blob) < 24 or blob[12:16] != b"IHDR":
+        return None, None
+    width = int.from_bytes(blob[16:20], "big")
+    height = int.from_bytes(blob[20:24], "big")
+    return width, height
+
+
 def default_ref_lib_root() -> Path:
     """Resolve `REFERENCE_LIBRARY_ROOT` or `D:/.116_Ref_Media`."""
     env_root = os.environ.get("REFERENCE_LIBRARY_ROOT", "").strip()
@@ -155,6 +191,20 @@ def default_shoots_db() -> Path:
         / "pipeline"
         / "reference_shoots.db"
     ).resolve()
+
+
+def _plate_id_is_live(conn: sqlite3.Connection, plate_id: str) -> bool:
+    """True when plate_id still exists on a catalog table."""
+    for table in ("shoot_plates", "plates"):
+        if not _table_exists(conn, table):
+            continue
+        hit = conn.execute(
+            f"SELECT 1 FROM {table} WHERE id = ? LIMIT 1",
+            (plate_id,),
+        ).fetchone()
+        if hit is not None:
+            return True
+    return False
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -1396,8 +1446,25 @@ class ReferenceLibrary:
         if len(raw) > _MAX_MASK_B64_BYTES:
             return None
         try:
-            blob = base64.b64decode(raw, validate=False)
+            blob = base64.b64decode(raw, validate=True)
+        except Exception:
+            return None
+        if not blob.startswith(_PNG_MAGIC):
+            return None
+        width, height = _png_ihdr_size(blob)
+        if (
+            width is None
+            or height is None
+            or width < 1
+            or height < 1
+            or width * height > _MAX_MASK_PIXELS
+        ):
+            return None
+        try:
             with Image.open(io.BytesIO(blob)) as im:
+                if im.format != "PNG":
+                    return None
+                im.load()
                 gray = im.convert("L")
                 out = io.BytesIO()
                 gray.save(out, format="PNG")
@@ -1482,6 +1549,9 @@ class ReferenceLibrary:
         act_site = str(body.get("act_site") or "").strip()
         if act_site and act_site not in ACT_SITES:
             raise ValueError(f"Invalid act_site {act_site!r}")
+        legal_depths = _legal_depths_for_site(act_site)
+        if depth_level is not None and legal_depths is not None and depth_level not in legal_depths:
+            raise ValueError(f"depth_level {depth_level} is not legal for {act_site}")
         camera_angle = str(body.get("camera_angle") or "").strip()
         if camera_angle and camera_angle not in CAMERA_ANGLES:
             raise ValueError(f"Invalid camera_angle {camera_angle!r}")
@@ -1498,13 +1568,18 @@ class ReferenceLibrary:
         anns_str = raw_anns if isinstance(raw_anns, str) else json.dumps(raw_anns)
         has_sec_field = "confirmed_secondary_acts_json" in body
         raw_sec = body.get("confirmed_secondary_acts_json", [])
-        if isinstance(raw_sec, str):
-            try:
-                sec_list = json.loads(raw_sec)
-            except json.JSONDecodeError:
-                sec_list = []
-        elif isinstance(raw_sec, list):
-            sec_list = raw_sec
+        if has_sec_field:
+            parsed_sec: Any = raw_sec
+            if isinstance(raw_sec, str):
+                try:
+                    parsed_sec = json.loads(raw_sec)
+                except json.JSONDecodeError as exc:
+                    raise ValueError(
+                        "confirmed_secondary_acts_json must be a JSON list"
+                    ) from exc
+            if not isinstance(parsed_sec, list):
+                raise ValueError("confirmed_secondary_acts_json must be a JSON list")
+            sec_list = parsed_sec
         else:
             sec_list = []
         clean_sec = [
@@ -1512,13 +1587,13 @@ class ReferenceLibrary:
         ]
         sec_str_payload = json.dumps(sorted(set(clean_sec)))
 
-        raw_stem = sha256[:12] if sha256 else plate_id
-        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_stem).strip("._-")[:24] or "plate"
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", plate_id).strip("._-") or "plate"
         masks_dir = (self.ref_lib_root / "maps" / "depth_tags").resolve()
         saved_masks: dict[str, str] = {}
 
         now_iso = datetime.now(UTC).isoformat()
-        with self.connect() as conn:
+        conn = self.connect()
+        try:
             existing = conn.execute(
                 """
                 SELECT plate_id, insertion_mask_file, shaft_mask_file, fluid_mask_file,
@@ -1534,7 +1609,13 @@ class ReferenceLibrary:
                 """,
                 (plate_id, plate_file, plate_id),
             ).fetchone()
-            target_plate_id = str(existing["plate_id"]) if existing else plate_id
+            if existing is not None and str(existing["plate_id"]) != plate_id:
+                if _plate_id_is_live(conn, str(existing["plate_id"])):
+                    raise ValueError(
+                        f"tag matches a different live plate {existing['plate_id']}"
+                    )
+                existing = None
+            target_plate_id = plate_id
             sec_str = (
                 sec_str_payload
                 if has_sec_field
@@ -1543,66 +1624,6 @@ class ReferenceLibrary:
                     if existing
                     else "[]"
                 )
-            )
-
-            final_masks: dict[str, str] = {}
-            for key, suffix, col in (
-                ("insertion_mask_data_url", "insertion", "insertion_mask_file"),
-                ("shaft_mask_data_url", "shaft", "shaft_mask_file"),
-                ("fluid_mask_data_url", "fluid", "fluid_mask_file"),
-                ("avoid_mask_data_url", "avoid", "avoid_mask_file"),
-            ):
-                old_rel = str(existing[col] or "").strip() if existing else ""
-                mask_target, _ = validate_relative_path(f"{stem}_{suffix}.png", masks_dir)
-                if key in body:
-                    payload = str(body.get(key) or "").strip()
-                    if payload:
-                        png_bytes = self._decode_mask_png(payload)
-                        if png_bytes is None:
-                            raise ValueError(f"Invalid PNG data URL for {key}")
-                        rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
-                        self._atomic_write_bytes(mask_target, png_bytes)
-                        saved_masks[suffix] = rel_mask
-                        final_masks[suffix] = rel_mask
-                    else:
-                        final_masks[suffix] = ""
-                        if old_rel:
-                            try:
-                                stale_p, _ = validate_relative_path(
-                                    old_rel, self.ref_lib_root
-                                )
-                                stale_p.unlink(missing_ok=True)
-                            except (PathTraversalError, OSError):
-                                pass
-                        mask_target.unlink(missing_ok=True)
-                else:
-                    final_masks[suffix] = old_rel
-
-            old_locked = (
-                str(existing["locked_export_file"] or "").strip() if existing else ""
-            )
-            effective_plate_file = plate_file
-            if review_status == "locked":
-                locked_export_file = self.materialize_user_reviewed_link(
-                    plate_file,
-                    act_site,
-                    act_group,
-                    quality_tier,
-                    stem,
-                )
-            else:
-                locked_export_file = ""
-            if old_locked and old_locked != locked_export_file:
-                try:
-                    stale_link, _ = validate_relative_path(old_locked, self.ref_lib_root)
-                    user_rev_root = (self.ref_lib_root / "user_reviewed").resolve()
-                    if user_rev_root in stale_link.resolve().parents:
-                        stale_link.unlink(missing_ok=True)
-                except (PathTraversalError, OSError):
-                    pass
-
-            confidence_tier = (
-                "locked_human" if review_status == "locked" else "verified_cpu"
             )
 
             def _opt_choice(key: str, allowed: frozenset[str]) -> str | None:
@@ -1616,17 +1637,25 @@ class ReferenceLibrary:
                     raise ValueError(f"Invalid {key} {text!r}")
                 return text
 
-            # Human Training Act card fields (Act-Depth vocabulary) on the same ledger.
-            human_act_raw = body.get("human_act", body.get("corrected_act_group", None))
-            human_act: str | None
-            if "human_act" in body or "corrected_act_group" in body:
-                human_act = str(human_act_raw or "").strip()
-                if human_act and human_act not in CANONICAL_ACTS:
-                    raise ValueError(f"Invalid human_act {human_act!r}")
+            # Human Act card is checked before any mask or lock file is touched.
+            # Omitted act keeps the stored Human Act. An explicit empty string clears it.
+            corrected_act = str(body.get("corrected_act_group") or "").strip()
+            if "human_act" in body and str(body.get("human_act") or "").strip():
+                human_act = str(body.get("human_act") or "").strip()
+            elif "corrected_act_group" in body and corrected_act:
+                human_act = corrected_act
+            elif "human_act" in body or "corrected_act_group" in body:
+                human_act = ""
             else:
                 human_act = None
             if human_act:
+                if human_act not in CANONICAL_ACTS:
+                    raise ValueError(f"Invalid human_act {human_act!r}")
                 act_group = human_act
+            elif human_act == "":
+                act_group = ""
+            elif existing is not None:
+                act_group = str(existing["act_group"] or "").strip()
 
             fluid_presence = _opt_choice("fluid_presence", _FLUID_PRESENCE)
             disposition = _opt_choice("disposition", _DISPOSITIONS)
@@ -1648,41 +1677,112 @@ class ReferenceLibrary:
             cast_scale_v = _resolve(cast_scale, "cast_scale")
             fluid_sources_v = _resolve(fluid_sources, "fluid_sources")
             fluid_amount_v = _resolve(fluid_amount, "fluid_amount")
-            effective_human = human_act if human_act is not None else (
-                str(existing["act_group"] or "").strip() if existing is not None else act_group
-            )
 
             if disposition_v:
+                act_group = ""
                 fluid_presence_v = insertion_site_v = cast_scale_v = ""
                 fluid_sources_v = fluid_amount_v = ""
-            elif (
-                effective_human == "fluid_result"
-                and fluid_presence_v
-                and fluid_presence_v != "subject"
-            ):
+            elif act_group == "fluid_result" and fluid_presence_v != "subject":
                 raise ValueError("fluid_result requires fluid presence subject")
-            elif (
-                fluid_presence_v == "subject"
-                and effective_human
-                and effective_human != "fluid_result"
-            ):
+            elif fluid_presence_v == "subject" and act_group != "fluid_result":
                 raise ValueError("fluid presence subject requires fluid_result")
-            if (
-                insertion_site_v
-                and effective_human
-                and effective_human != "one_site_penetration"
-            ):
+            if insertion_site_v and act_group != "one_site_penetration":
                 raise ValueError("insertion site applies only to one_site_penetration")
             if (fluid_sources_v or fluid_amount_v) and fluid_presence_v not in (
                 "visible",
                 "subject",
-                "",
             ):
                 raise ValueError(
                     "fluid volume applies only when fluid is visible or the subject"
                 )
             if bool(fluid_sources_v) != bool(fluid_amount_v):
                 raise ValueError("fluid volume needs both a source count and an amount")
+            if review_status == "locked" and not disposition_v:
+                if act_group not in CANONICAL_ACTS:
+                    raise ValueError("lock requires a canonical Human Act")
+            try:
+                secondary_acts = json.loads(sec_str)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    "confirmed_secondary_acts_json must be a JSON list"
+                ) from exc
+            if not isinstance(secondary_acts, list):
+                raise ValueError("confirmed_secondary_acts_json must be a JSON list")
+            blocked_secondary = _blocked_secondary_acts(act_site, act_group)
+            illegal_secondary = next(
+                (str(act) for act in secondary_acts if str(act) in blocked_secondary),
+                "",
+            )
+            if illegal_secondary:
+                raise ValueError(
+                    f"secondary act {illegal_secondary} is not legal for this site"
+                )
+
+            mask_specs = (
+                ("insertion_mask_data_url", "insertion", "insertion_mask_file"),
+                ("shaft_mask_data_url", "shaft", "shaft_mask_file"),
+                ("fluid_mask_data_url", "fluid", "fluid_mask_file"),
+                ("avoid_mask_data_url", "avoid", "avoid_mask_file"),
+            )
+            prepared_masks: dict[str, bytes | None] = {}
+            for key, suffix, _col in mask_specs:
+                if key not in body:
+                    continue
+                payload = str(body.get(key) or "").strip()
+                if not payload:
+                    prepared_masks[suffix] = None
+                    continue
+                png_bytes = self._decode_mask_png(payload)
+                if png_bytes is None:
+                    raise ValueError(f"Invalid PNG data URL for {key}")
+                prepared_masks[suffix] = png_bytes
+
+            final_masks: dict[str, str] = {}
+            stale_files: list[str] = []
+            for key, suffix, col in mask_specs:
+                old_rel = str(existing[col] or "").strip() if existing else ""
+                if key not in body:
+                    final_masks[suffix] = old_rel
+                    continue
+                png_bytes = prepared_masks[suffix]
+                if png_bytes is not None:
+                    rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
+                    mask_target, _ = validate_relative_path(
+                        f"{stem}_{suffix}.png", masks_dir
+                    )
+                    self._atomic_write_bytes(mask_target, png_bytes)
+                    saved_masks[suffix] = rel_mask
+                    final_masks[suffix] = rel_mask
+                else:
+                    final_masks[suffix] = ""
+                    if old_rel:
+                        stale_files.append(old_rel)
+                    stale_files.append(f"maps/depth_tags/{stem}_{suffix}.png")
+
+            old_locked = (
+                str(existing["locked_export_file"] or "").strip() if existing else ""
+            )
+            effective_plate_file = plate_file
+            if review_status == "locked":
+                locked_export_file = self.materialize_user_reviewed_link(
+                    plate_file,
+                    act_site,
+                    act_group,
+                    quality_tier,
+                    stem,
+                )
+            else:
+                locked_export_file = ""
+            if old_locked and old_locked != locked_export_file:
+                stale_files.append(old_locked)
+
+            rejected_lock = quality_tier == "reject_bad" or bool(disposition_v)
+            confidence_tier = (
+                "locked_human"
+                if review_status == "locked" and not rejected_lock
+                else "verified_cpu"
+            )
+            supersedes_id = str(existing["plate_id"]) if existing is not None else ""
 
             conn.execute(
                 """
@@ -1701,6 +1801,9 @@ class ReferenceLibrary:
                     ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(plate_id) DO UPDATE SET
+                    source_table = excluded.source_table,
+                    sha256 = excluded.sha256,
+                    plate_file = excluded.plate_file,
                     act_group = excluded.act_group,
                     act_site = excluded.act_site,
                     depth_level = excluded.depth_level,
@@ -1755,11 +1858,23 @@ class ReferenceLibrary:
                     "human_tagger",
                     plate_id,
                     confidence_tier,
-                    plate_id,
+                    supersedes_id,
                     now_iso,
                 ),
             )
             conn.commit()
+            user_rev_root = (self.ref_lib_root / "user_reviewed").resolve()
+            for rel in stale_files:
+                try:
+                    stale_p, _ = validate_relative_path(rel, self.ref_lib_root)
+                    if rel.startswith("user_reviewed/"):
+                        if user_rev_root not in stale_p.resolve().parents:
+                            continue
+                    stale_p.unlink(missing_ok=True)
+                except (PathTraversalError, OSError):
+                    pass
+        finally:
+            conn.close()
 
         stats = self.depth_tag_stats()
         return {

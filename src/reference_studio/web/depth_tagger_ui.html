@@ -399,6 +399,7 @@ canvas {
 .left-shut .album-row{padding:0;border-color:transparent;background:transparent}
 .left-shut .album-row.is-on{border-color:var(--qr-accent)}
 .left-shut .album-all{display:none}
+.left-shut .album-row.album-nocover .album-name{display:block;font-size:10px;line-height:1.25;white-space:normal;text-align:center}
 .left-shut .album-scroll{padding:4px;gap:6px}
 .rail-icons{display:none;flex-direction:column;align-items:center;gap:6px;padding:4px}
 .right-shut .rail-icons{display:flex}
@@ -454,7 +455,7 @@ body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightn
     <nav class="qr-iconnav" aria-label="Studio pages">
       <a class="qr-nav-icon is-active" href="/" title="Tagger home" aria-label="Tagger home" aria-current="page"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.5"/><rect x="9" y="2" width="5" height="5" rx="0.5"/><rect x="2" y="9" width="5" height="5" rx="0.5"/><rect x="9" y="9" width="5" height="5" rx="0.5"/></svg></a>
       <a class="qr-nav-icon" href="/?status_filter=review_queue" title="Review queue" aria-label="Review queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2"/></svg></a>
-      <a class="qr-nav-icon" href="/" title="Depth &amp; masks" aria-label="Depth and masks"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg></a>
+      <a class="qr-nav-icon" href="#canvas" title="Depth &amp; masks" aria-label="Depth and masks"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg></a>
       <a class="qr-nav-icon" href="/coverage" title="Coverage" aria-label="Coverage"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 8 L8 2.5 A5.5 5.5 0 0 1 13.2 10 Z"/></svg></a>
     </nav>
     <div class="qr-topbar-end">
@@ -507,7 +508,7 @@ body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightn
             <label class="row-check"><input type="checkbox" id="f-hide-bursts" checked /> <span>Hide near-dup bursts (dHash &le; 5)</span></label>
           </div>
         </details>
-        <details class="bar-group">
+        <details class="bar-group" id="canvas-panel">
           <summary>Canvas</summary>
           <div class="bar-pop">
             <div>
@@ -578,7 +579,7 @@ body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightn
         <span id="plate-status-pill" class="status-pill">untagged</span>
       </div>
       <div class="rail-icons">
-        <button type="button" data-open="act" title="Act" aria-label="Act"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5" r="2.2"/><path d="M3.5 13.5c.6-2.2 2.3-3.3 4.5-3.3s3.9 1.1 4.5 3.3"/></svg></button>
+        <button type="button" data-open="human" title="Act" aria-label="Act"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5" r="2.2"/><path d="M3.5 13.5c.6-2.2 2.3-3.3 4.5-3.3s3.9 1.1 4.5 3.3"/></svg></button>
         <button type="button" data-open="depth" title="Depth" aria-label="Depth"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg></button>
         <button type="button" data-open="multi" title="Multi-use" aria-label="Multi-use"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.5"/><rect x="9" y="2" width="5" height="5" rx="0.5"/><rect x="2" y="9" width="5" height="5" rx="0.5"/><rect x="9" y="9" width="5" height="5" rx="0.5"/></svg></button>
         <button type="button" data-open="angle" title="Angle" aria-label="Angle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2"/></svg></button>
@@ -717,6 +718,15 @@ function alignHumanTag() {
     return;
   }
   if (d.corrected_act_group !== "one_site_penetration") state.tag.insertion_site = "";
+  const keepsDepth = d.corrected_act_group === "oral"
+    || d.corrected_act_group === "one_site_penetration"
+    || d.corrected_act_group === "multi_insertion";
+  if (!keepsDepth) {
+    state.tag.depth_level = null;
+    state.tag.act_site = DEFAULT_SITE_BY_ACT[d.corrected_act_group] || "non_penetrative";
+  } else if (!state.tag.act_site) {
+    state.tag.act_site = DEFAULT_SITE_BY_ACT[d.corrected_act_group] || "";
+  }
   if (d.corrected_act_group === "fluid_result") {
     if (d.fluid_presence !== "subject") state.tag.fluid_presence = "subject";
   } else if (d.fluid_presence === "subject") {
@@ -768,6 +778,12 @@ function setHumanTip(text, warn) {
 function toggleChipValue(cur, next) {
   return cur === next ? "" : next;
 }
+function clampSpan(raw, lo, hi, fallback) {
+  if (raw == null || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
 
 const state = {
   plates: [],
@@ -800,9 +816,11 @@ const state = {
     disposition: ""
   },
   shoots: [],
+  linkedMiss: "",
+  saving: false,
   layout: {
-    albums: Number(localStorage.getItem("crs.albums")) || 240,
-    tags: Number(localStorage.getItem("crs.tags")) || 300,
+    albums: clampSpan(localStorage.getItem("crs.albums"), 180, 480, 240),
+    tags: clampSpan(localStorage.getItem("crs.tags"), 240, 560, 300),
     albumsOpen: localStorage.getItem("crs.albumsOpen") !== "0",
     tagsOpen: localStorage.getItem("crs.tagsOpen") !== "0"
   }
@@ -878,9 +896,13 @@ function redraw() {
   for (const st of all) drawStrokeOnCtx(ctx, w, h, st, false);
 }
 
-function currentActGroup() {
-  const cur = state.plates[state.idx];
-  return cur ? cur.act_group || "" : "";
+function boundHumanAct(cur) {
+  if (!cur) return "";
+  if (typeof cur.stored_act === "string") return cur.stored_act;
+  if (typeof cur.human_act === "string") return cur.human_act;
+  if (typeof cur.training_act === "string" && cur.training_act) return cur.training_act;
+  if (cur.review_status) return "";
+  return String(cur.act_group || "");
 }
 function legalDepths(site) {
   if (!site) return [];
@@ -915,7 +937,7 @@ function markChip(el, selected, legal) {
 function pruneTag() {
   const depths = legalDepths(state.tag.act_site);
   if (state.tag.depth_level && !depths.includes(state.tag.depth_level)) state.tag.depth_level = null;
-  const blocked = blockedSecondary(state.tag.act_site, currentActGroup());
+  const blocked = blockedSecondary(state.tag.act_site, state.tag.human_act);
   state.tag.secondary_acts = (state.tag.secondary_acts || []).filter((act) => !blocked.has(act));
   const tier = state.tag.quality_tier;
   const openTier = tier === "reject_bad" || tier === "occluded_skip";
@@ -926,7 +948,7 @@ function syncTagButtons() {
   const site = state.tag.act_site;
   const depths = new Set(legalDepths(site));
   const depthReady = Boolean(state.tag.depth_level);
-  const blocked = blockedSecondary(site, currentActGroup());
+  const blocked = blockedSecondary(site, state.tag.human_act);
   document.querySelectorAll("[data-depth]").forEach((el) => {
     const n = Number(el.dataset.depth);
     markChip(el, n === state.tag.depth_level, depths.has(n));
@@ -1016,29 +1038,48 @@ function updateStatsUI(stats) {
   }
 }
 
+function blankTag() {
+  return {
+    depth_level: null,
+    act_site: "",
+    camera_angle: "",
+    quality_tier: "",
+    secondary_acts: [],
+    notes: "",
+    review_status: "",
+    human_act: "",
+    fluid_presence: "",
+    insertion_site: "",
+    cast_scale: "",
+    fluid_sources: "",
+    fluid_amount: "",
+    disposition: ""
+  };
+}
+function showPlateMiss() {
+  metaEl.textContent = "Plate is not in this list";
+  counterEl.textContent = state.plates.length ? `— / ${state.plates.length}` : "0 / 0";
+  statusEl.textContent = "Plate is not in this list";
+  state.bgImg = null;
+  state.strokes = [];
+  state.tag = blankTag();
+  syncTagButtons();
+  redraw();
+  paintThumbs();
+}
 function loadCurrentPlate() {
+  if (state.linkedMiss && state.idx == null) {
+    showPlateMiss();
+    return;
+  }
+  state.linkedMiss = "";
   const cur = state.plates[state.idx];
   if (!cur) {
     metaEl.textContent = "No matching plates in current filter";
     counterEl.textContent = "0 / 0";
     state.bgImg = null;
     state.strokes = [];
-    state.tag = {
-      depth_level: null,
-      act_site: "",
-      camera_angle: "",
-      quality_tier: "",
-      secondary_acts: [],
-      notes: "",
-      review_status: "",
-      human_act: "",
-      fluid_presence: "",
-      insertion_site: "",
-      cast_scale: "",
-      fluid_sources: "",
-      fluid_amount: "",
-      disposition: ""
-    };
+    state.tag = blankTag();
     syncTagButtons();
     redraw();
     paintThumbs();
@@ -1078,13 +1119,13 @@ function loadCurrentPlate() {
   }
   state.tag = {
     depth_level: cur.depth_level ?? null,
-    act_site: cur.act_site || DEFAULT_SITE_BY_ACT[cur.act_group] || "",
+    act_site: cur.act_site || DEFAULT_SITE_BY_ACT[boundHumanAct(cur)] || "",
     camera_angle: cur.camera_angle || "",
     quality_tier: cur.quality_tier || "",
     secondary_acts: secActs,
     notes: cur.notes || "",
     review_status: cur.review_status || "",
-    human_act: cur.training_act || cur.human_act || cur.act_group || "",
+    human_act: boundHumanAct(cur),
     fluid_presence: cur.fluid_presence || "",
     insertion_site: cur.insertion_site || "",
     cast_scale: cur.cast_scale || "",
@@ -1097,7 +1138,7 @@ function loadCurrentPlate() {
   } catch {
     state.strokes = [];
   }
-  if (!channelLegal(state.channel)) setChannel("avoid");
+  pruneTag();
   syncTagButtons();
   paintThumbs();
 
@@ -1150,7 +1191,6 @@ async function fetchFilters() {
   }
   state.shoots = data.shoots || [];
   updateStatsUI(data.stats);
-  paintAlbums();
 }
 
 function selectAlbum(key) {
@@ -1181,6 +1221,8 @@ function paintAlbums() {
       img.loading = "lazy";
       img.src = sk.cover_url;
       btn.appendChild(img);
+    } else {
+      btn.classList.add("album-nocover");
     }
     const name = document.createElement("span");
     name.className = "album-name";
@@ -1270,10 +1312,15 @@ async function fetchPlates(opts = {}) {
   const res = await fetch(`/api/plates?${qs}`);
   const data = await res.json();
   state.plates = data.plates || [];
+  state.linkedMiss = "";
   state.idx = 0;
   if (preferPlate) {
     const hit = state.plates.findIndex((p) => p.id === preferPlate || p.plate_file === preferPlate);
     if (hit >= 0) state.idx = hit;
+    else {
+      state.idx = null;
+      state.linkedMiss = preferPlate;
+    }
   }
   loadCurrentPlate();
 }
@@ -1283,7 +1330,7 @@ function applyBootQuery() {
   const shoot = (q.get("shoot") || q.get("shoot_key") || "").trim();
   const plate = (q.get("plate") || q.get("plate_id") || "").trim();
   const status = (q.get("status_filter") || "").trim();
-  const act = (q.get("act_group") || "").trim();
+  const act = (q.get("act_group") || q.get("act") || "").trim();
   if (shoot) {
     const shSel = document.getElementById("f-shoot");
     if (![...shSel.options].some((o) => o.value === shoot)) {
@@ -1305,6 +1352,16 @@ function applyBootQuery() {
   return { preferPlate: plate };
 }
 
+function openCanvasFromLocation() {
+  const params = new URLSearchParams(window.location.search);
+  const panel = (params.get("panel") || "").trim();
+  const hash = (window.location.hash || "").replace(/^#/, "");
+  if (panel === "canvas" || hash === "canvas") {
+    const fold = document.getElementById("canvas-panel");
+    if (fold) fold.open = true;
+  }
+}
+
 function renderChannelMaskUrl(ch) {
   const hasChannel = state.strokes.some((s) => s.channel === ch);
   if (!hasChannel) return "";
@@ -1318,10 +1375,20 @@ function renderChannelMaskUrl(ch) {
   return lc.toDataURL("image/png");
 }
 
+function dropIllegalStrokes() {
+  state.strokes = (state.strokes || []).filter((st) => st && channelLegal(st.channel));
+  if (state.draft && !channelLegal(state.draft.channel)) state.draft = null;
+}
+
 async function saveCurrentTag(reviewStatus = "draft", advance = false) {
+  if (state.saving) return;
   const cur = state.plates[state.idx];
   if (!cur) return;
+  state.saving = true;
+  try {
   alignHumanTag();
+  pruneTag();
+  dropIllegalStrokes();
   const gap = pairingGap();
   if (gap && reviewStatus !== "draft") {
     setHumanTip(gap, true);
@@ -1334,8 +1401,8 @@ async function saveCurrentTag(reviewStatus = "draft", advance = false) {
     source_table: cur.source_table,
     sha256: cur.sha256,
     plate_file: cur.plate_file,
-    act_group: state.tag.human_act || cur.act_group,
-    human_act: state.tag.human_act || "",
+    act_group: state.tag.human_act,
+    human_act: state.tag.human_act,
     fluid_presence: state.tag.fluid_presence || "",
     insertion_site: state.tag.insertion_site || "",
     cast_scale: state.tag.cast_scale || "",
@@ -1373,8 +1440,13 @@ async function saveCurrentTag(reviewStatus = "draft", advance = false) {
   cur.review_status = reviewStatus;
   cur.confirmed_secondary_acts_json = JSON.stringify(state.tag.secondary_acts || []);
   cur.annotations_json = JSON.stringify(state.strokes);
+  cur.stored_act = state.tag.human_act;
   cur.human_act = state.tag.human_act;
-  cur.training_act = state.tag.human_act;
+  const lockedTraining = reviewStatus === "locked"
+    && !state.tag.disposition
+    && state.tag.quality_tier !== "reject_bad"
+    && state.tag.human_act;
+  cur.training_act = lockedTraining ? state.tag.human_act : null;
   cur.fluid_presence = state.tag.fluid_presence;
   cur.insertion_site = state.tag.insertion_site;
   cur.cast_scale = state.tag.cast_scale;
@@ -1396,6 +1468,9 @@ async function saveCurrentTag(reviewStatus = "draft", advance = false) {
       state.idx += 1;
     }
     loadCurrentPlate();
+  }
+  } finally {
+    state.saving = false;
   }
 }
 
@@ -1504,10 +1579,8 @@ function bindHumanChip(selector, field, readVal, writeVal) {
           : state.tag.disposition,
         next
       ));
-      if (field === "human_act" && state.tag.human_act && !state.tag.act_site) {
-        state.tag.act_site = DEFAULT_SITE_BY_ACT[state.tag.human_act] || "";
-      }
       alignHumanTag();
+      pruneTag();
       syncTagButtons();
     });
   });
@@ -1633,9 +1706,11 @@ document.querySelectorAll(".grip").forEach((grip) => {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   });
 });
 applyDrawers();
@@ -1684,9 +1759,13 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.key === "ArrowLeft") document.getElementById("btn-prev").click();
 });
 
+window.addEventListener("hashchange", openCanvasFromLocation);
+
 (async function init() {
+  openCanvasFromLocation();
   await fetchFilters();
   const boot = applyBootQuery();
+  paintAlbums();
   await fetchPlates(boot);
 })();
 </script>
