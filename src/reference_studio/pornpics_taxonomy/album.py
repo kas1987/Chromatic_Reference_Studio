@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from .gallery import ParsedGallery, pornstar_slug_to_atlas_slug
 from .store import SCHEMA as TAG_SCHEMA
 
 ALBUM_SCHEMA_VERSION = 2
+_ATLAS_DIR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 
 ALBUM_SCHEMA = """
 CREATE TABLE IF NOT EXISTS external_album (
@@ -101,11 +103,15 @@ def _resolve_atlas_exact(
     pornpics_slug: str, *, atlas_root: Path
 ) -> str | None:
     atlas_slug = pornstar_slug_to_atlas_slug(pornpics_slug)
-    if not atlas_slug:
+    if not atlas_slug or _ATLAS_DIR_SLUG_RE.fullmatch(atlas_slug) is None:
         return None
-    if atlas_root.is_dir() and (atlas_root / atlas_slug).is_dir():
-        return atlas_slug
-    return None
+    root = Path(atlas_root)
+    candidate = root / atlas_slug
+    if not root.is_dir() or not candidate.is_dir():
+        return None
+    if candidate.resolve().parent != root.resolve():
+        return None
+    return atlas_slug
 
 
 def upsert_external_album(

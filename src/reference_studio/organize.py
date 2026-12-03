@@ -338,6 +338,10 @@ def build_reorganize_plan(
     return plans, index_payload if isinstance(index_payload, dict) else {}, blueprint
 
 
+def _normalize_external_tag(token: str) -> str:
+    return token.strip().lower().replace("-", "_")
+
+
 def _parse_tags_list(raw: Any) -> list[str]:
     if raw is None or raw == "":
         return []
@@ -462,6 +466,7 @@ def _derive_shoot_provenance(
     )
 
     tags: list[str] = []
+    seen_tags: set[str] = set()
     for raw_source in (
         alb.get("external_tags_json"),
         alb.get("external_tags"),
@@ -471,10 +476,16 @@ def _derive_shoot_provenance(
         meta.get("tags"),
     ):
         for tag in _parse_tags_list(raw_source):
-            if tag not in tags:
-                tags.append(tag)
+            token = _normalize_external_tag(tag)
+            if token and token not in seen_tags:
+                seen_tags.add(token)
+                tags.append(token)
     if not tags:
-        tags = _parse_tags_list(prev.get("external_tags_json"))
+        for tag in _parse_tags_list(prev.get("external_tags_json")):
+            token = _normalize_external_tag(tag)
+            if token and token not in seen_tags:
+                seen_tags.add(token)
+                tags.append(token)
 
     return {
         "source": source,

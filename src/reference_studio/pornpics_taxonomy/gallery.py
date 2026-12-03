@@ -6,10 +6,25 @@ import re
 from dataclasses import dataclass, field
 from html import unescape
 
-# Accept both slug-suffixed and bare numeric gallery URLs:
-#   /galleries/title-slug-90778867/  and  /galleries/90778867/
+# Gallery id is the trailing numeric segment, not an earlier digit run in the slug:
+#   /galleries/top-1000000-babes-90778867/  -> 90778867
+#   /galleries/90778867/                    -> 90778867
 _GALLERY_ID_RE = re.compile(
-    r"(?:/galleries/(?:[^/?#]*?-)?(\d{6,12})/?|(?:^|[^\d])(\d{6,12})/?(?:$|[?#]))"
+    r"/galleries/(?:[^/?#]*-)?(\d{6,12})(?=/|[?#]|$)"
+)
+_TRAILING_ID_RE = re.compile(r"(?:^|[^\d])(\d{6,12})/?(?:[?#]|$)")
+_ANTIBOT_MARKERS = (
+    "cf-turnstile",
+    "just a moment",
+    "verify you are human",
+    "attention required!",
+    "access denied",
+    "g-recaptcha",
+    "hcaptcha",
+)
+_GALLERY_MARKUP_RE = re.compile(
+    r"gallery-info|>Channel:|>Models:|>Categories:|>Tags\s*List:",
+    re.I,
 )
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.I | re.S)
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
@@ -66,10 +81,26 @@ class ParsedGallery:
 
 
 def extract_gallery_id(url: str) -> str:
-    match = _GALLERY_ID_RE.search(url.strip())
-    if not match:
+    text = url.strip()
+    match = _GALLERY_ID_RE.search(text)
+    if match:
+        return match.group(1)
+    trailing = _TRAILING_ID_RE.search(text)
+    if not trailing:
         raise ValueError(f"Could not extract numeric gallery_id from URL: {url!r}")
-    return match.group(1) or match.group(2)
+    return trailing.group(1)
+
+
+def html_is_antibot_challenge(html: str) -> bool:
+    """True for CAPTCHA / interstitial HTML that must not be stored as a gallery."""
+    lower = (html or "").lower()
+    if "gallery-info" in lower:
+        return False
+    return any(marker in lower for marker in _ANTIBOT_MARKERS)
+
+
+def has_gallery_markup(html: str) -> bool:
+    return _GALLERY_MARKUP_RE.search(html or "") is not None
 
 
 def _clean_text(raw: str) -> str:
@@ -133,6 +164,8 @@ def _normalize_path(href: str) -> str:
 
 def parse_gallery_html(html: str, *, gallery_url: str) -> ParsedGallery:
     """Extract external title / channel / categories / tags / performers from gallery HTML."""
+    if not has_gallery_markup(html):
+        raise ValueError(f"gallery markup not recognized for {gallery_url}")
     gallery_id = extract_gallery_id(gallery_url)
     title = extract_title(html, fallback=f"pornpics_{gallery_id}")
 
@@ -146,14 +179,18 @@ def parse_gallery_html(html: str, *, gallery_url: str) -> ParsedGallery:
     channels = _unique(channels)
 
     performers: list[ParsedPerformer] = []
+    seen_performers: set[str] = set()
     models_block = _MODELS_BLOCK_RE.search(html)
     if models_block:
         for href, label in _iter_anchors(models_block.group(1)):
             path = _normalize_path(href)
             match = _PORNSTAR_HREF_RE.search(path)
-            slug = match.group(1).lower() if match else _slugify_label(label)
-            if not slug:
+            if not match:
                 continue
+            slug = match.group(1).lower()
+            if not slug or slug in seen_performers:
+                continue
+            seen_performers.add(slug)
             performers.append(
                 ParsedPerformer(
                     display_name=label or slug.replace("-", " ").title(),
@@ -206,14 +243,19 @@ def pornstar_slug_to_atlas_slug(pornpics_slug: str) -> str:
     return pornpics_slug.strip().lower().replace("-", "_")
 
 
-def external_tags_for_provenance(parsed: ParsedGallery) -> list[str]:
-    """Stable tag list for `shoots.external_tags_json` / scrape_meta (underscore form)."""
+def normalize_provenance_tags(items: list[str]) -> list[str]:
+    """One underscore token per tag so hyphen and underscore forms do not duplicate."""
     out: list[str] = []
     seen: set[str] = set()
-    for raw in [*parsed.categories, *parsed.tags]:
-        token = raw.strip().lower().replace("-", "_")
+    for raw in items:
+        token = str(raw).strip().lower().replace("-", "_")
         if not token or token in seen:
             continue
         seen.add(token)
         out.append(token)
     return out
+
+
+def external_tags_for_provenance(parsed: ParsedGallery) -> list[str]:
+    """Stable tag list for `shoots.external_tags_json` / scrape_meta (underscore form)."""
+    return normalize_provenance_tags([*parsed.categories, *parsed.tags])

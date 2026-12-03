@@ -12,17 +12,38 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..library import default_ref_lib_root
+from ..path_guard import PathTraversalError, validate_relative_path
 from .album import upsert_external_album
 from .atlas import DEFAULT_ATLAS_ROOT
 from .gallery import (
     external_tags_for_provenance,
+    html_is_antibot_challenge,
+    normalize_provenance_tags,
     parse_gallery_html,
 )
 
-DEFAULT_PORNPICS_DB = Path(r"D:\.115_Chromatic_Reference_Studio\data\pornpics\pornpics_tags.db")
-DEFAULT_REF_LIB = Path(r"D:\.116_Ref_Media")
-DEFAULT_STATE = Path(r"D:\.115_Chromatic_Reference_Studio\data\pornpics\album_backfill_state.json")
 HTML_DELAY_RANGE = (10.0, 12.0)
+_BLOCK_HTTP_STATUSES = frozenset({403, 429, 503})
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def default_ref_lib() -> Path:
+    """Same library root as triage/archive (`REFERENCE_LIBRARY_ROOT` or the drive default)."""
+    return default_ref_lib_root()
+
+
+def default_pornpics_db() -> Path:
+    """Clone-relative External PornPics DB, shared with the backfill script."""
+    return (_repo_root() / "data" / "pornpics" / "pornpics_tags.db").resolve()
+
+
+def default_album_backfill_state() -> Path:
+    """Clone-relative resume file, shared with the backfill script."""
+    return (_repo_root() / "data" / "pornpics" / "album_backfill_state.json").resolve()
 
 
 @dataclass
@@ -73,30 +94,71 @@ def _save_state(path: Path, state: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _path_key(path: Path | None) -> str:
+    if path is None:
+        return ""
+    return str(Path(path).resolve())
+
+
+def _contained_relative(ref_lib: Path, raw: str) -> str | None:
+    text = (raw or "").replace("\\", "/").strip()
+    if not text:
+        return None
+    try:
+        _resolved, rel = validate_relative_path(text, ref_lib)
+    except (PathTraversalError, ValueError, OSError):
+        return None
+    return rel
+
+
+def _contained_file(ref_lib: Path, raw_rel: str) -> Path | None:
+    rel = _contained_relative(ref_lib, raw_rel)
+    if rel is None:
+        return None
+    try:
+        resolved, _rel = validate_relative_path(rel, ref_lib)
+    except (PathTraversalError, ValueError, OSError):
+        return None
+    if not resolved.is_file():
+        return None
+    return resolved
+
+
 def _find_scrape_meta(ref_lib: Path, shoot_key: str, local_path: str = "") -> Path | None:
-    candidates = [ref_lib / "shoots" / shoot_key / "scrape_meta.json"]
-    if local_path:
-        candidates.append(ref_lib / local_path.replace("\\", "/") / "scrape_meta.json")
-    # Collection subfolders: shoots/<lane>/pornpics_<id>/scrape_meta.json
-    candidates.extend(ref_lib.glob(f"shoots/**/{shoot_key}/scrape_meta.json"))
-    seen: set[Path] = set()
-    for cand in candidates:
-        resolved = cand.resolve() if cand.exists() else cand
-        if resolved in seen:
+    rels = [f"shoots/{shoot_key}/scrape_meta.json"]
+    safe_local = _contained_relative(ref_lib, local_path)
+    if safe_local:
+        rels.append(f"{safe_local}/scrape_meta.json")
+    seen: set[str] = set()
+    for rel in rels:
+        if rel in seen:
             continue
-        seen.add(resolved)
-        if cand.is_file():
-            return cand
+        seen.add(rel)
+        found = _contained_file(ref_lib, rel)
+        if found is not None:
+            return found
+    # Collection subfolders: shoots/<lane>/pornpics_<id>/scrape_meta.json
+    for meta_path in Path(ref_lib).glob(f"shoots/**/{shoot_key}/scrape_meta.json"):
+        try:
+            rel = meta_path.relative_to(ref_lib).as_posix()
+        except ValueError:
+            continue
+        if rel in seen:
+            continue
+        seen.add(rel)
+        found = _contained_file(ref_lib, rel)
+        if found is not None:
+            return found
     return None
 
 
 def discover_pornpics_targets(
     *,
-    ref_lib: Path = DEFAULT_REF_LIB,
+    ref_lib: Path | None = None,
     library_db: Path | None = None,
 ) -> list[ShootTarget]:
     """Discover all pornpics_* shoots from reference_library.db and/or scrape_meta files."""
-    ref_lib = Path(ref_lib)
+    ref_lib = Path(ref_lib) if ref_lib is not None else default_ref_lib()
     db_path = Path(library_db) if library_db else ref_lib / "reference_library.db"
     by_key: dict[str, ShootTarget] = {}
 
@@ -123,9 +185,8 @@ def discover_pornpics_targets(
                 for row in rows:
                     shoot_key = str(row["shoot_key"])
                     gid = shoot_key.removeprefix("pornpics_")
-                    meta_path = _find_scrape_meta(
-                        ref_lib, shoot_key, str(row["local_path"] or "")
-                    )
+                    safe_local = _contained_relative(ref_lib, str(row["local_path"] or "")) or ""
+                    meta_path = _find_scrape_meta(ref_lib, shoot_key, safe_local)
                     url = str(row["external_url"] or "").strip()
                     if not url and meta_path and meta_path.is_file():
                         try:
@@ -139,19 +200,27 @@ def discover_pornpics_targets(
                         shoot_key=shoot_key,
                         gallery_id=gid,
                         external_url=url,
-                        local_path=str(row["local_path"] or ""),
+                        local_path=safe_local,
                         scrape_meta_path=meta_path,
                     )
         finally:
             conn.close()
 
-    # Also pick up on-disk scrape_meta not yet in DB
+    # Also pick up on-disk scrape_meta not yet in DB. Symlink targets outside
+    # ref_lib are rejected by validate_relative_path before the file is read.
     for meta_path in ref_lib.glob("shoots/**/pornpics_*/scrape_meta.json"):
-        shoot_key = meta_path.parent.name
+        try:
+            rel = meta_path.relative_to(ref_lib).as_posix()
+        except ValueError:
+            continue
+        resolved = _contained_file(ref_lib, rel)
+        if resolved is None:
+            continue
+        shoot_key = resolved.parent.name
         if not shoot_key.startswith("pornpics_") or shoot_key in by_key:
             continue
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(resolved.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
         gid = str(meta.get("gallery_id") or shoot_key.removeprefix("pornpics_"))
@@ -162,8 +231,8 @@ def discover_pornpics_targets(
             shoot_key=shoot_key,
             gallery_id=str(gid),
             external_url=url,
-            local_path=str(meta_path.parent.relative_to(ref_lib)).replace("\\", "/"),
-            scrape_meta_path=meta_path,
+            local_path=str(Path(rel).parent.as_posix()),
+            scrape_meta_path=resolved,
         )
 
     return [by_key[k] for k in sorted(by_key)]
@@ -211,18 +280,23 @@ def apply_shoot_provenance(
     external_url: str,
     channel: str,
     external_tags: list[str],
-) -> None:
-    """Update shoots provenance only — never touches plate act columns."""
+) -> bool:
+    """Update shoots provenance only — never touches plate act columns.
+
+    Returns True only when a shoots row for ``shoot_key`` was updated.
+    """
+    if not Path(library_db).is_file():
+        return False
     conn = sqlite3.connect(str(library_db))
     try:
         has = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='shoots'"
         ).fetchone()
         if not has:
-            return
+            return False
         with conn:
             ensure_shoots_provenance_columns(conn)
-            conn.execute(
+            cursor = conn.execute(
                 """
                 UPDATE shoots
                 SET source = ?,
@@ -241,6 +315,7 @@ def apply_shoot_provenance(
                     shoot_key,
                 ),
             )
+            return cursor.rowcount > 0
     finally:
         conn.close()
 
@@ -300,14 +375,109 @@ def snapshot_plate_acts(library_db: Path) -> dict[str, str]:
     return out
 
 
+def _is_http_block(exc: BaseException) -> bool:
+    """True only for an explicit 403/429/503 status, not digits inside a URL."""
+    for attr in ("status_code", "status"):
+        code = getattr(exc, attr, None)
+        if isinstance(code, int) and code in _BLOCK_HTTP_STATUSES:
+            return True
+    response = getattr(exc, "response", None)
+    code = getattr(response, "status_code", None) if response is not None else None
+    if isinstance(code, int) and code in _BLOCK_HTTP_STATUSES:
+        return True
+    message = str(exc).lstrip()
+    return message.startswith(tuple(f"HTTP {status}" for status in sorted(_BLOCK_HTTP_STATUSES)))
+
+
+def completion_satisfies(
+    record: Any,
+    *,
+    pornpics_db: Path,
+    library_db: Path | None,
+    update_library: bool,
+    scrape_meta_path: Path | None,
+    update_scrape_meta: bool,
+) -> bool:
+    """True when this record already finished every requested destination."""
+    if not isinstance(record, dict) or not isinstance(record.get("albums"), dict):
+        return False
+    if _path_key(pornpics_db) not in record["albums"]:
+        return False
+    if update_library:
+        libraries = record.get("libraries")
+        if library_db is None or not isinstance(libraries, dict):
+            return False
+        if _path_key(library_db) not in libraries:
+            return False
+    if update_scrape_meta and scrape_meta_path is not None:
+        metas = record.get("scrape_metas")
+        if not isinstance(metas, dict) or _path_key(scrape_meta_path) not in metas:
+            return False
+    return True
+
+
+def filter_completed_targets(
+    targets: list[ShootTarget],
+    *,
+    state_path: Path,
+    pornpics_db: Path,
+    library_db: Path | None,
+    update_library: bool,
+    update_scrape_meta: bool = True,
+    force: bool = False,
+) -> list[ShootTarget]:
+    """Drop shoots already completed for these destinations. ``force`` keeps them."""
+    if force:
+        return list(targets)
+    completed = _load_state(state_path).get("completed") or {}
+    pending: list[ShootTarget] = []
+    for target in targets:
+        if completion_satisfies(
+            completed.get(target.shoot_key),
+            pornpics_db=pornpics_db,
+            library_db=library_db,
+            update_library=update_library,
+            scrape_meta_path=target.scrape_meta_path,
+            update_scrape_meta=update_scrape_meta,
+        ):
+            continue
+        pending.append(target)
+    return pending
+
+
+def _remember_completion(
+    record: Any,
+    *,
+    pornpics_db: Path,
+    library_db: Path | None,
+    library_updated: bool,
+    meta_path: Path | None,
+    gallery_id: str,
+) -> dict[str, Any]:
+    if isinstance(record, dict) and isinstance(record.get("albums"), dict):
+        entry = {
+            "albums": dict(record["albums"]),
+            "libraries": dict(record.get("libraries") or {}),
+            "scrape_metas": dict(record.get("scrape_metas") or {}),
+        }
+    else:
+        entry = {"albums": {}, "libraries": {}, "scrape_metas": {}}
+    entry["albums"][_path_key(pornpics_db)] = {"gallery_id": gallery_id, "at": _utc_now()}
+    if library_updated and library_db is not None:
+        entry["libraries"][_path_key(library_db)] = {"at": _utc_now()}
+    if meta_path is not None:
+        entry["scrape_metas"][_path_key(meta_path)] = {"at": _utc_now()}
+    return entry
+
+
 def backfill_album_context(
     *,
     targets: list[ShootTarget],
     fetch_html: FetchFn,
-    pornpics_db: Path = DEFAULT_PORNPICS_DB,
+    pornpics_db: Path | None = None,
     library_db: Path | None = None,
     atlas_root: Path = DEFAULT_ATLAS_ROOT,
-    state_path: Path = DEFAULT_STATE,
+    state_path: Path | None = None,
     sleep_fn: SleepFn = time.sleep,
     delay_range: tuple[float, float] = HTML_DELAY_RANGE,
     force: bool = False,
@@ -316,13 +486,22 @@ def backfill_album_context(
     written_by: str = "backfill_pornpics_album_context",
 ) -> BackfillSummary:
     """Fetch gallery HTML for each target, upsert albums, update provenance. Resumable."""
+    pornpics_db = Path(pornpics_db) if pornpics_db is not None else default_pornpics_db()
+    state_path = Path(state_path) if state_path is not None else default_album_backfill_state()
     state = _load_state(state_path)
     summary = BackfillSummary(total=len(targets))
     completed: dict[str, Any] = dict(state.get("completed") or {})
     fetches = 0
 
     for target in targets:
-        if not force and target.shoot_key in completed:
+        if not force and completion_satisfies(
+            completed.get(target.shoot_key),
+            pornpics_db=pornpics_db,
+            library_db=library_db,
+            update_library=update_library,
+            scrape_meta_path=target.scrape_meta_path,
+            update_scrape_meta=update_scrape_meta,
+        ):
             summary.skipped += 1
             continue
         if fetches > 0:
@@ -331,17 +510,7 @@ def backfill_album_context(
 
         try:
             html = fetch_html(target.external_url)
-            lower = html.lower()
-            if any(
-                token in lower
-                for token in (
-                    "cf-turnstile",
-                    "just a moment",
-                    "verify you are human",
-                    "attention required!",
-                    "access denied",
-                )
-            ) and "gallery-info" not in lower:
+            if html_is_antibot_challenge(html):
                 summary.blocked = True
                 summary.failed += 1
                 summary.errors.append(f"anti-bot on {target.shoot_key}")
@@ -372,8 +541,8 @@ def backfill_album_context(
                 "title": parsed.external_title,
                 "channel": parsed.channel,
                 "channels": list(parsed.channels),
-                "categories": list(parsed.categories),
-                "tags": list(parsed.tags),
+                "categories": normalize_provenance_tags(list(parsed.categories)),
+                "tags": normalize_provenance_tags(list(parsed.tags)),
                 "external_tags": tags,
                 "performers": [
                     {
@@ -384,35 +553,51 @@ def backfill_album_context(
                     for p in parsed.performers
                 ],
             }
+            written_meta: Path | None = None
             if update_scrape_meta:
                 meta_path = target.scrape_meta_path
                 if meta_path is None and library_db is not None:
-                    # Prefer existing shoot folder under ref lib
                     ref_root = Path(library_db).parent
                     meta_path = _find_scrape_meta(
                         ref_root, target.shoot_key, target.local_path
                     )
                 if meta_path is not None:
                     merge_scrape_meta(meta_path, meta_payload)
+                    written_meta = meta_path
 
-            if update_library and library_db is not None and Path(library_db).is_file():
-                apply_shoot_provenance(
-                    library_db=library_db,
-                    shoot_key=target.shoot_key,
-                    source="pornpics",
-                    external_gallery_id=parsed.gallery_id,
-                    external_url=parsed.external_url,
-                    channel=parsed.channel,
-                    external_tags=tags,
-                )
+            library_updated = False
+            if update_library:
+                if library_db is not None:
+                    library_updated = apply_shoot_provenance(
+                        library_db=library_db,
+                        shoot_key=target.shoot_key,
+                        source="pornpics",
+                        external_gallery_id=parsed.gallery_id,
+                        external_url=parsed.external_url,
+                        channel=parsed.channel,
+                        external_tags=tags,
+                    )
+                if not library_updated:
+                    summary.failed += 1
+                    fetches += 1
+                    summary.errors.append(
+                        f"{target.shoot_key}: library provenance not updated"
+                    )
+                    state.setdefault("failed", {})[target.shoot_key] = {
+                        "error": "library provenance not updated",
+                        "at": _utc_now(),
+                    }
+                    _save_state(state_path, state)
+                    continue
 
-            completed[target.shoot_key] = {
-                "gallery_id": parsed.gallery_id,
-                "channel": parsed.channel,
-                "tag_count": len(tags),
-                "performer_count": len(parsed.performers),
-                "at": _utc_now(),
-            }
+            completed[target.shoot_key] = _remember_completion(
+                completed.get(target.shoot_key),
+                pornpics_db=pornpics_db,
+                library_db=library_db,
+                library_updated=library_updated,
+                meta_path=written_meta,
+                gallery_id=parsed.gallery_id,
+            )
             state["completed"] = completed
             state.get("failed", {}).pop(target.shoot_key, None)
             _save_state(state_path, state)
@@ -427,7 +612,7 @@ def backfill_album_context(
                 "at": _utc_now(),
             }
             _save_state(state_path, state)
-            if "403" in str(exc) or "429" in str(exc) or "503" in str(exc):
+            if _is_http_block(exc):
                 summary.blocked = True
                 break
 

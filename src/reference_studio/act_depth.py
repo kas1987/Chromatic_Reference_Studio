@@ -27,12 +27,15 @@ from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 # Triage extras — keep optional so :8199 Act-Depth HTML/API routes still mount
 # when opencv/numpy are not installed (map-metric helpers raise on use).
+# NumPy and OpenCV are independent: tensor conversion needs only NumPy.
 try:
-    import cv2
     import numpy as np
 except ImportError:  # pragma: no cover - exercised when triage extra is absent
-    cv2 = None  # type: ignore[assignment]
     np = None  # type: ignore[assignment]
+try:
+    import cv2
+except ImportError:  # pragma: no cover - exercised when triage extra is absent
+    cv2 = None  # type: ignore[assignment]
 
 from .acts import CANONICAL_ACTS, normalize_act_bucket
 from .library import ReferenceLibrary, default_ref_lib_root
@@ -102,6 +105,15 @@ def _confidence(
         "reliable": reliable,
         "source": source,
     }
+
+
+def _require_numpy() -> Any:
+    if np is None:
+        raise ModuleNotFoundError(
+            "numpy is required for image tensor conversion; "
+            "install with: uv sync --extra triage"
+        )
+    return np
 
 
 def _require_cv_stack() -> tuple[Any, Any]:
@@ -875,7 +887,7 @@ def _generate_cpu_depth_fallback(image: Image.Image, *, size: tuple[int, int]) -
 
 
 def _to_comfy_image_tensor(image: Image.Image) -> Any:
-    _, numpy = _require_cv_stack()
+    numpy = _require_numpy()
     torch_mod = importlib.import_module("torch")
     arr = numpy.asarray(image.convert("RGB"), dtype=numpy.float32) / 255.0
     return torch_mod.from_numpy(arr).unsqueeze(0)

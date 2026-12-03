@@ -15,17 +15,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+from reference_studio.library import default_ref_lib_root  # noqa: E402
 from reference_studio.pornpics_taxonomy.atlas import DEFAULT_ATLAS_ROOT  # noqa: E402
 from reference_studio.pornpics_taxonomy.backfill import (  # noqa: E402
     HTML_DELAY_RANGE,
     backfill_album_context,
+    default_album_backfill_state,
+    default_pornpics_db,
     discover_pornpics_targets,
+    filter_completed_targets,
     snapshot_plate_acts,
 )
-
-DEFAULT_PORNPICS_DB = ROOT / "data" / "pornpics" / "pornpics_tags.db"
-DEFAULT_REF_LIB = Path(r"D:\.116_Ref_Media")
-DEFAULT_STATE = ROOT / "data" / "pornpics" / "album_backfill_state.json"
 
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
@@ -61,16 +61,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Backfill PornPics external album context for Reference Library shoots."
     )
-    parser.add_argument("--ref-lib", type=Path, default=DEFAULT_REF_LIB)
+    parser.add_argument("--ref-lib", type=Path, default=None)
     parser.add_argument(
         "--library-db",
         type=Path,
         default=None,
         help="Defaults to <ref-lib>/reference_library.db",
     )
-    parser.add_argument("--pornpics-db", type=Path, default=DEFAULT_PORNPICS_DB)
+    parser.add_argument("--pornpics-db", type=Path, default=None)
     parser.add_argument("--atlas-root", type=Path, default=DEFAULT_ATLAS_ROOT)
-    parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
+    parser.add_argument("--state", type=Path, default=None)
     parser.add_argument("--force", action="store_true", help="Re-fetch completed shoots.")
     parser.add_argument(
         "--limit",
@@ -90,13 +90,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    library_db = args.library_db or (args.ref_lib / "reference_library.db")
-    targets = discover_pornpics_targets(ref_lib=args.ref_lib, library_db=library_db)
+    ref_lib = args.ref_lib if args.ref_lib is not None else default_ref_lib_root()
+    pornpics_db = args.pornpics_db if args.pornpics_db is not None else default_pornpics_db()
+    state_path = args.state if args.state is not None else default_album_backfill_state()
+    library_db = args.library_db or (ref_lib / "reference_library.db")
+    update_library = not args.skip_library_update
+    targets = discover_pornpics_targets(ref_lib=ref_lib, library_db=library_db)
+    targets = filter_completed_targets(
+        targets,
+        state_path=state_path,
+        pornpics_db=pornpics_db,
+        library_db=library_db,
+        update_library=update_library,
+        update_scrape_meta=True,
+        force=args.force,
+    )
     if args.limit and args.limit > 0:
-        # Respect resume state: dry-run/limit apply to the full list order
         targets = targets[: args.limit]
 
-    print(f"discovered={len(targets)} library_db={library_db} pornpics_db={args.pornpics_db}")
+    print(f"discovered={len(targets)} library_db={library_db} pornpics_db={pornpics_db}")
     if args.dry_run:
         for t in targets:
             print(f"  {t.shoot_key} -> {t.external_url}")
@@ -115,13 +127,13 @@ def main(argv: list[str] | None = None) -> int:
     summary = backfill_album_context(
         targets=targets,
         fetch_html=fetch_html,
-        pornpics_db=args.pornpics_db,
+        pornpics_db=pornpics_db,
         library_db=None if args.skip_library_update else library_db,
         atlas_root=args.atlas_root,
-        state_path=args.state,
+        state_path=state_path,
         delay_range=HTML_DELAY_RANGE,
         force=args.force,
-        update_library=not args.skip_library_update,
+        update_library=update_library,
         update_scrape_meta=True,
     )
 

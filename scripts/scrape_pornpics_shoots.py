@@ -28,6 +28,8 @@ from reference_studio.pornpics_taxonomy.gallery import (  # noqa: E402
     external_tags_for_provenance,
     extract_gallery_id,
     extract_title,
+    html_is_antibot_challenge,
+    normalize_provenance_tags,
     parse_gallery_html,
 )
 
@@ -42,12 +44,6 @@ USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0",
 ]
-
-_HARD_BLOCK_RE = __import__("re").compile(
-    r"(?:cf-turnstile|just a moment|verify you are human|attention required!|access denied)",
-    __import__("re").I,
-)
-
 
 class AntiBotBlockedError(RuntimeError):
     """Raised when an endpoint presents an anti-bot or rate-limit challenge."""
@@ -100,8 +96,8 @@ def album_fields_from_html(html: str, gallery_url: str) -> dict[str, Any]:
             "title": parsed.external_title,
             "channel": parsed.channel,
             "channels": list(parsed.channels),
-            "categories": list(parsed.categories),
-            "tags": list(parsed.tags),
+            "categories": normalize_provenance_tags(list(parsed.categories)),
+            "tags": normalize_provenance_tags(list(parsed.tags)),
             "external_tags": tags,
             "performers": [
                 {
@@ -164,9 +160,19 @@ def fetch_gallery_html(session, url: str) -> str:
     if resp.status_code in (403, 429, 503):
         raise AntiBotBlockedError(f"HTTP {resp.status_code} fetching {url}")
     resp.raise_for_status()
-    if _HARD_BLOCK_RE.search(resp.text) and "gallery-info" not in resp.text.lower():
+    if html_is_antibot_challenge(resp.text):
         raise AntiBotBlockedError(f"Anti-bot challenge encountered on {url}")
     return resp.text
+
+
+def html_after_plate_scrape(session, url: str, meta: dict[str, Any] | None) -> str:
+    """Reuse HTML the plate scraper already fetched, or wait before a second GET."""
+    if isinstance(meta, dict):
+        cached = meta.get("gallery_html")
+        if isinstance(cached, str) and cached.strip():
+            return cached
+    time.sleep(random.uniform(*HTML_DELAY_RANGE))
+    return fetch_gallery_html(session, url)
 
 
 def scrape_gallery_meta_only(
@@ -291,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
             # Full plate scrape via Ref_Media helper, then enrich album context from a
             # fresh HTML fetch already paid for inside scrape_gallery — re-parse meta.
             meta = ref_mod.scrape_gallery(sess, spec, shoots_root=args.shoots_root)
-            html = fetch_gallery_html(sess, url)
+            html = html_after_plate_scrape(sess, url, meta)
             gid = extract_gallery_id(url)
             shoot_key = f"pornpics_{gid}"
             meta_path = args.shoots_root / shoot_key / "scrape_meta.json"
