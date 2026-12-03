@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from .acts import CANONICAL_ACTS, EXCLUDED_NON_CANVAS_TERMS, normalize_act_bucket
-from .library import default_ref_lib_root, default_shoots_db
-from .path_guard import PathTraversalError, validate_relative_path
+from .library import default_ref_lib_root, default_shoots_db, is_training_act_locked
+from .path_guard import PathTraversalError, normalize_relative_posix, validate_relative_path
 from .prompt_guardrails import find_retired_checkpoint, has_unguarded_hood_near_genital
 from .route_helpers import ALLOWED_IMAGE_EXTENSIONS
 
@@ -334,6 +334,140 @@ def _validate_shoots_db(
     }
 
 
+def validate_reference_library_db(
+    db_path: Path,
+    errors: list[str] | None = None,
+    warnings: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Validate `reference_library.db` Training Act lock gate, joins, and shoot provenance."""
+    if not db_path.is_file():
+        return None
+    err_out = errors if errors is not None else []
+    warn_out = warnings if warnings is not None else []
+    try:
+        conn = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+    except sqlite3.Error as exc:
+        err_out.append(f"[db] unreadable read-only SQLite DB {db_path}: {exc}")
+        return None
+
+    try:
+        tables = {
+            str(r[0])
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        }
+        known_by_file: dict[str, str] = {}
+        known_ids: set[str] = set()
+        for tbl in ("shoot_plates", "plates"):
+            if tbl not in tables:
+                continue
+            for r in conn.execute(f"SELECT id, plate_file FROM {tbl}").fetchall():
+                pid = str(r["id"] or "")
+                pf = normalize_relative_posix(r["plate_file"])
+                if pid:
+                    known_ids.add(pid)
+                if pf and pf not in known_by_file:
+                    known_by_file[pf] = pid
+
+        total_tags = 0
+        locked_training_acts = 0
+        blocked_unlocked_tags = 0
+        rejected_or_archived = 0
+        mismatched_plate_ids = 0
+        orphaned_depth_tags = 0
+
+        if "plate_depth_tags" in tables:
+            dcols = {
+                str(r[1]) for r in conn.execute("PRAGMA table_info(plate_depth_tags)").fetchall()
+            }
+            for r in conn.execute("SELECT * FROM plate_depth_tags").fetchall():
+                total_tags += 1
+                pid = str(r["plate_id"] or "")
+                pf = normalize_relative_posix(r["plate_file"]) if "plate_file" in dcols else ""
+                act = str(r["act_group"] or "").strip() if "act_group" in dcols else ""
+                disp = str(r["disposition"] or "").strip() if "disposition" in dcols else ""
+                qtier = str(r["quality_tier"] or "").strip() if "quality_tier" in dcols else ""
+                status = str(r["review_status"] or "").strip() if "review_status" in dcols else ""
+                tier = (
+                    str(r["confidence_tier"] or "").strip() if "confidence_tier" in dcols else ""
+                )
+
+                if disp or qtier == "reject_bad":
+                    rejected_or_archived += 1
+                elif is_training_act_locked(status, tier):
+                    if act:
+                        if act not in CANONICAL_ACTS:
+                            err_out.append(
+                                f"[db:{pid}] locked Training Act {act!r} is not in CANONICAL_ACTS"
+                            )
+                        else:
+                            locked_training_acts += 1
+                elif act:
+                    blocked_unlocked_tags += 1
+
+                if known_by_file or known_ids:
+                    if pf and pf in known_by_file:
+                        if known_by_file[pf] != pid:
+                            mismatched_plate_ids += 1
+                    elif pid not in known_ids:
+                        orphaned_depth_tags += 1
+
+            if mismatched_plate_ids:
+                warn_out.append(
+                    f"[db] {mismatched_plate_ids} plate_depth_tags row(s) have mismatched "
+                    "plate_id for an existing plate_file (run `ref-studio organize`)"
+                )
+            if orphaned_depth_tags:
+                warn_out.append(
+                    f"[db] {orphaned_depth_tags} plate_depth_tags row(s) do not match any "
+                    "plate_file or plate_id in plates/shoot_plates"
+                )
+
+        total_shoots = 0
+        shoots_with_provenance = 0
+        missing_prov_cols: list[str] = []
+        expected_prov = (
+            "source",
+            "external_gallery_id",
+            "external_url",
+            "channel",
+            "external_tags_json",
+        )
+        if "shoots" in tables:
+            scols = {str(r[1]) for r in conn.execute("PRAGMA table_info(shoots)").fetchall()}
+            missing_prov_cols = [c for c in expected_prov if c not in scols]
+            total_shoots = int(conn.execute("SELECT COUNT(*) FROM shoots").fetchone()[0])
+            if not missing_prov_cols:
+                shoots_with_provenance = int(
+                    conn.execute(
+                        "SELECT COUNT(*) FROM shoots "
+                        "WHERE COALESCE(source, '') != '' "
+                        "   OR COALESCE(external_gallery_id, '') != '' "
+                        "   OR COALESCE(external_url, '') != '' "
+                        "   OR COALESCE(channel, '') != '' "
+                        "   OR COALESCE(external_tags_json, '[]') NOT IN ('', '[]')"
+                    ).fetchone()[0]
+                )
+
+        return {
+            "db_path": str(db_path),
+            "total_depth_tags": total_tags,
+            "locked_training_acts": locked_training_acts,
+            "blocked_unlocked_tags": blocked_unlocked_tags,
+            "rejected_or_archived_tags": rejected_or_archived,
+            "mismatched_plate_ids": mismatched_plate_ids,
+            "orphaned_depth_tags": orphaned_depth_tags,
+            "total_shoots": total_shoots,
+            "shoots_with_provenance": shoots_with_provenance,
+            "missing_shoots_provenance_columns": missing_prov_cols,
+        }
+    except sqlite3.Error as exc:
+        err_out.append(f"[db] SQL query failed on {db_path}: {exc}")
+        return None
+    finally:
+        conn.close()
+
+
 def validate_reference_library(
     library_root: Path | str | None = None,
     *,
@@ -525,6 +659,12 @@ def validate_reference_library(
             min_short_side=min_short_side,
         )
 
+    db_stats = validate_reference_library_db(
+        root / "reference_library.db",
+        errors=errors,
+        warnings=warnings,
+    )
+
     status = "fail" if errors else ("warn" if warnings else "pass")
     return {
         "status": status,
@@ -540,6 +680,7 @@ def validate_reference_library(
             "missing_sidecars": missing_sidecars,
         },
         "shoots_stats": shoots_stats,
+        "db_stats": db_stats,
         "errors": errors,
         "warnings": warnings,
         "coverage": coverage,
@@ -568,6 +709,14 @@ def format_review_markdown(report: dict[str, Any]) -> str:
             f"- **Shoots:** `plates={shoots['total_plates']}`, "
             f"`pose={shoots['with_pose']}`, `depth={shoots['with_depth']}`, "
             f"`missing_sidecars={shoots['missing_sidecars']}`"
+        )
+    db_stats = report.get("db_stats")
+    if isinstance(db_stats, dict):
+        lines.append(
+            f"- **DB Ledger:** `depth_tags={db_stats['total_depth_tags']}`, "
+            f"`locked_training_acts={db_stats['locked_training_acts']}`, "
+            f"`blocked_unlocked={db_stats['blocked_unlocked_tags']}`, "
+            f"`shoots_with_provenance={db_stats['shoots_with_provenance']}/{db_stats['total_shoots']}`"
         )
     if report.get("reason"):
         lines.append(f"- **Note:** {report['reason']}")

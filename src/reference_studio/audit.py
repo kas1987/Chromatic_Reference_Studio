@@ -13,95 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .acts import CANONICAL_ACTS, normalize_act_bucket
 from .library import ReferenceLibrary, default_ref_lib_root
-
-CANONICAL_ACT_GROUPS: tuple[str, ...] = (
-    "one_site_penetration",
-    "multi_insertion",
-    "oral",
-    "fluid_result",
-    "hands_and_feet",
-    "body_only",
-)
-
-_ACT_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "one_site_penetration": (
-        "one_site_penetration",
-        "vaginal_penetration",
-        "anal_penetration",
-        "vaginal_toy_penetration",
-        "anal_toy_penetration",
-        "doggystyle",
-        "doggy",
-        "missionary",
-        "cowgirl",
-        "vaginal sex",
-        "anal sex",
-        "couch fuck",
-        "solid fuck",
-        "hardcore fuck",
-        "pov fuck",
-        "fucked by",
-    ),
-    "multi_insertion": (
-        "multi_insertion",
-        "double_penetration",
-        "double_vaginal",
-        "double_anal",
-        "triple_penetration",
-        "threesome",
-        "gangbang",
-        "airtight",
-        "dp",
-        "dap",
-        "tp",
-    ),
-    "oral": (
-        "oral_penetration",
-        "oral_ingestion_semen",
-        "semen_exchange_oral",
-        "ass_to_mouth",
-        "cunnilingus",
-        "blowbang",
-        "blowjob",
-        "deepthroat",
-        "cum_swap",
-        "swaps cum",
-        "swallowing",
-        "rimjob",
-        "oral",
-    ),
-    "fluid_result": (
-        "fluid_result",
-        "ejaculation",
-        "facial",
-        "cumshot",
-        "bukkake",
-        "creampie",
-        "covered in cum",
-        "swaps cum",
-        "swallowing",
-        "squirting",
-        "real_excessive",
-    ),
-    "hands_and_feet": (
-        "hands_and_feet",
-        "hand_stimulation",
-        "handjob",
-        "footjob",
-        "fingering",
-    ),
-    "body_only": (
-        "body_only",
-        "solo",
-        "posing in a thong",
-        "gets naked",
-        "wearing heels",
-        "striptease",
-        "glamour",
-        "lingerie",
-    ),
-}
+from .path_guard import normalize_relative_posix
 
 
 def _norm_key(value: str | None) -> str:
@@ -224,21 +138,14 @@ def _load_scrape_metas(ref_lib: Path) -> dict[str, dict[str, Any]]:
 
 def _extract_secondary_acts(text_blobs: Sequence[str], primary_act: str) -> list[str]:
     joined = " ".join(str(b or "").lower() for b in text_blobs)
-    hits: list[str] = []
-    for act, keywords in _ACT_KEYWORDS.items():
-        if act == primary_act:
-            continue
-        matched = False
-        for kw in keywords:
-            if len(kw) <= 3:
-                if re.search(rf"\b{re.escape(kw)}\b", joined):
-                    matched = True
-                    break
-            elif kw in joined:
-                matched = True
-                break
-        if matched:
-            hits.append(act)
+    hits: set[str] = set()
+    for token in re.findall(r"[a-z][a-z0-9_]{2,}", joined):
+        act = normalize_act_bucket(token, caption=joined)
+        if act and act != primary_act and act in CANONICAL_ACTS:
+            hits.add(act)
+    phrase_act = normalize_act_bucket(None, caption=joined)
+    if phrase_act and phrase_act != primary_act and phrase_act in CANONICAL_ACTS:
+        hits.add(phrase_act)
     return sorted(hits)
 
 
@@ -441,10 +348,14 @@ def run_metadata_atlas_audit(
                 shoots_meta[str(r["shoot_key"])] = dict(r)
 
         depth_tagged_ids: set[str] = set()
+        depth_tagged_files: set[str] = set()
         if _table_exists(conn, "plate_depth_tags"):
-            depth_tagged_ids = {
-                str(r["plate_id"]) for r in conn.execute("SELECT plate_id FROM plate_depth_tags")
-            }
+            for r in conn.execute("SELECT plate_id, plate_file FROM plate_depth_tags"):
+                if r["plate_id"]:
+                    depth_tagged_ids.add(str(r["plate_id"]))
+                pf = normalize_relative_posix(r["plate_file"])
+                if pf:
+                    depth_tagged_files.add(pf)
 
         raw_records: list[dict[str, Any]] = []
         if _table_exists(conn, "shoot_plates"):
@@ -465,6 +376,7 @@ def run_metadata_atlas_audit(
             plate_id = str(rec["id"])
             source_table = rec["_source_table"]
             sha = str(rec.get("sha256") or "").strip() or f"id:{plate_id}"
+            plate_file = normalize_relative_posix(rec.get("plate_file"))
             shoot_key = str(rec.get("shoot_key") or "").strip()
             primary_act = str(rec.get("act_group") or "uncategorized").strip() or "uncategorized"
             has_depth = 1 if str(rec.get("depth_file") or "").strip() else 0
@@ -504,6 +416,7 @@ def run_metadata_atlas_audit(
                     plate_id,
                     source_table,
                     sha,
+                    plate_file,
                     resolved_prof,
                     atlas_slug,
                     1 if atlas_linked else 0,
@@ -524,6 +437,7 @@ def run_metadata_atlas_audit(
                     "plate_id": plate_id,
                     "source_table": source_table,
                     "sha256": sha,
+                    "plate_file": plate_file,
                     "shoot_key": shoot_key,
                     "resolved_profile": resolved_prof,
                     "atlas_slug": atlas_slug,
@@ -533,7 +447,10 @@ def run_metadata_atlas_audit(
                     "secondary_acts": secondary,
                     "is_multi_use": bool(secondary),
                     "has_depth": bool(has_depth),
-                    "user_tagged": plate_id in depth_tagged_ids,
+                    "user_tagged": (
+                        plate_id in depth_tagged_ids
+                        or (bool(plate_file) and plate_file in depth_tagged_files)
+                    ),
                 }
 
         active_ids = {str(r["id"]) for r in raw_records}
@@ -550,11 +467,12 @@ def run_metadata_atlas_audit(
         conn.executemany(
             """
             INSERT INTO plate_metadata_audit (
-                plate_id, source_table, sha256, resolved_profile, atlas_slug,
+                plate_id, source_table, sha256, plate_file, resolved_profile, atlas_slug,
                 atlas_linked, lora_linked, primary_act_group, secondary_acts_json,
                 is_multi_use, has_depth, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(plate_id) DO UPDATE SET
+                plate_file = excluded.plate_file,
                 resolved_profile = excluded.resolved_profile,
                 atlas_slug = excluded.atlas_slug,
                 atlas_linked = excluded.atlas_linked,

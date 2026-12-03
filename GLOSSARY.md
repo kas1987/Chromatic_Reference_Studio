@@ -5,12 +5,24 @@ Standalone curation, depth-tagging, and review studio owning the studio's refere
 ## Language
 
 **Reference Library**:
-The curated catalog of reference plates, masks, and metadata ledgers (`reference_library.db`) owned for writes exclusively by `Chromatic_Reference_Studio` and consumed strictly read-only (`?mode=ro`) by downstream consumers (`D:\.110_Chromatic_Nodes` `TaxonomyCatalog`).
-_Avoid_: ref bucket, image dump, taxonomy DB
+The curated catalog of reference plates, masks, and metadata ledgers (`reference_library.db`, `index.json`) stored in the dedicated non-Git root `D:\.116_Ref_Media` (`REFERENCE_LIBRARY_ROOT`, `ADR-0003`), owned for writes exclusively by `Chromatic_Reference_Studio` and consumed strictly read-only (`?mode=ro`) by downstream consumers (`D:\.110_Chromatic_Nodes` `TaxonomyCatalog`).
+_Avoid_: ref bucket, image dump, taxonomy DB, Studio Lib media
 
 **Plate**:
-A single curated reference image tracked in the Reference Library with provenance, quality tier, and optional depth or act tags.
+A single curated reference image tracked in the **Reference Library** with provenance, quality tier, and optional depth or act tags.
 _Avoid_: asset, sample, frame
+
+**Anchor Plate**:
+A hand-curated example **Plate** filed on the canonical act shelf and prioritized first in reference selection.
+_Avoid_: schema plate, pool plate
+
+**Pool Plate**:
+A shoot-sourced **Plate** registered in the shared **Reference Library** with pose, depth, and outline maps alongside its **Machine Act** and optional **Human Act**.
+_Avoid_: raw scrape, unindexed still
+
+**External Album Context**:
+Source-site metadata for an ingested shoot (external URL, title, categories, site tags, channel, and named performers) stored to explain what the shoot is externally without overwriting any **Plate** act.
+_Avoid_: Training Act, blanket shoot act
 
 **Canonical Act**:
 One of the seven studio-wide act categories (`body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`) synchronized across repos via `canonical_acts.json` (`ADR-0002`).
@@ -19,6 +31,14 @@ _Avoid_: tag, career flag, loose bucket
 **Machine Act**:
 The act group ingest wrote on a plate (including album-level blanket stamps), retained as evidence after human review and never promoted to a Training Act.
 _Avoid_: Training Act, ground-truth act
+
+**Fine Act**:
+The crosswalk id on a plate record (`oral_penetration_penis`, `hand_stimulation`), stored as `fine_act` for machine reads. It is not a caption and it is not an SDXL tag. `act_group` is the Canonical Act derived from it.
+_Avoid_: sdxl_tag, visual_act, micro tag, Krea sentence
+
+**Krea Sentence**:
+One photographic sentence stored as `krea_sentence` on the same plate record, for a person to read and for the Krea 2 action slot. An empty string means no sentence yet.
+_Avoid_: comma-tag line, 1girl prompt, Fine Act
 
 **Human Act**:
 The Canonical Act assigned to one plate by a human reviewer; when present, it supersedes the Machine Act for that plate only.

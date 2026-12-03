@@ -113,3 +113,27 @@ def is_loopback_remote(remote: str | None) -> bool:
 def ensure_json_dict(payload: Any) -> dict[str, Any]:
     """Coerce non-dict JSON payloads (lists, scalars, None) to an empty dict."""
     return payload if isinstance(payload, dict) else {}
+
+
+def normalize_relative_posix(raw: str | None) -> str:
+    """Lexically normalize a library-relative path to POSIX form without leading `./` or `/`."""
+    if raw is None:
+        return ""
+    text = str(raw).strip()
+    if not text:
+        return ""
+    if "\x00" in text:
+        raise PathTraversalError("Null byte in path")
+    if _DRIVE_PREFIX_RE.match(text):
+        raise PathTraversalError(f"Absolute path rejected: {raw!r}")
+    parts = [p for p in re.split(r"[\\/]+", text) if p and p != "."]
+    if not parts:
+        return ""
+    for part in parts:
+        if part == "..":
+            raise PathTraversalError(f"Parent traversal rejected: {raw!r}")
+        stem = part.split(".", 1)[0].upper()
+        if stem in _RESERVED_WINDOWS_NAMES:
+            raise PathTraversalError(f"Reserved device name rejected: {raw!r}")
+    return "/".join(parts)
+
