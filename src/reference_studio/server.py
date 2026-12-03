@@ -111,39 +111,39 @@ def _atomic_write_bytes(dest: Path, raw: bytes) -> None:
         raise
 
 
-def _relocate_locked_catalog_plate(
+def _materialize_user_reviewed_link(
     resolved_ref: Path,
     plate_file: str,
+    act_site: str,
     act_group: str,
+    quality_tier: str,
+    stem: str,
 ) -> str:
-    """Move a locked Human Act plate into ``catalog/acts/<act_group>/`` keeping the same stem."""
-    clean_act = str(act_group or "").strip()
-    if clean_act not in CANONICAL_ACTS:
-        return plate_file
+    """Hardlink (or copy) a locked source plate into user_reviewed/<bucket>/ without deleting it."""
     src_path, _ = validate_relative_path(plate_file, resolved_ref)
     if not src_path.is_file():
         raise FileNotFoundError(f"Source plate not found: {plate_file}")
-    stem = src_path.name
-    target_rel = f"catalog/acts/{clean_act}/{stem}"
-    dest_path, _ = validate_relative_path(target_rel, resolved_ref)
-    try:
-        if dest_path.resolve() == src_path.resolve():
-            return target_rel.replace("\\", "/")
-    except OSError:
-        pass
+    if quality_tier == "reject_bad":
+        bucket = "_rejected"
+    else:
+        raw_bucket = (act_site or act_group or "general").strip()
+        bucket = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in raw_bucket)
+    ext = src_path.suffix.lower() or ".jpg"
+    rel_dest = f"user_reviewed/{bucket}/{stem}{ext}"
+    dest_path, _ = validate_relative_path(rel_dest, resolved_ref)
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
     if dest_path.exists():
         try:
-            same = os.path.samefile(src_path, dest_path)
-        except OSError as exc:
-            raise FileExistsError(f"Cannot move {plate_file} onto {target_rel}: {exc}") from exc
-        if not same:
-            raise FileExistsError(f"Refusing to replace a different plate at {target_rel}")
-        if dest_path.resolve() != src_path.resolve():
-            src_path.unlink(missing_ok=True)
-        return target_rel.replace("\\", "/")
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(src_path), str(dest_path))
-    return target_rel.replace("\\", "/")
+            if os.path.samefile(src_path, dest_path):
+                return rel_dest
+        except OSError:
+            pass
+        dest_path.unlink(missing_ok=True)
+    try:
+        os.link(src_path, dest_path)
+    except OSError:
+        shutil.copy2(src_path, dest_path)
+    return rel_dest
 
 
 def _img_url(rel: str | None) -> str:
@@ -504,16 +504,25 @@ def create_app(
 
                 old_locked = str(existing["locked_export_file"] or "").strip() if existing else ""
                 effective_plate_file = plate_file
-                if review_status == "locked" and act_group in CANONICAL_ACTS:
-                    effective_plate_file = _relocate_locked_catalog_plate(
+                if review_status == "locked":
+                    locked_export_file = _materialize_user_reviewed_link(
                         resolved_ref,
                         plate_file,
+                        act_site,
                         act_group,
+                        quality_tier,
+                        stem,
                     )
-                if review_status == "locked":
-                    locked_export_file = old_locked
                 else:
                     locked_export_file = ""
+                if old_locked and old_locked != locked_export_file:
+                    try:
+                        stale_link, _ = validate_relative_path(old_locked, resolved_ref)
+                        user_rev_root = (resolved_ref / "user_reviewed").resolve()
+                        if user_rev_root in stale_link.resolve().parents:
+                            stale_link.unlink(missing_ok=True)
+                    except (PathTraversalError, OSError):
+                        pass
 
                 confidence_tier = "locked_human" if review_status == "locked" else "verified_cpu"
                 conn.execute(
@@ -573,27 +582,6 @@ def create_app(
                         now_iso,
                     ),
                 )
-                if (
-                    review_status == "locked"
-                    and act_group in CANONICAL_ACTS
-                    and effective_plate_file != plate_file
-                ):
-                    for table in (source_table, "plates", "shoot_plates", "plate_metadata_audit"):
-                        if conn.execute(
-                            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                            (table,),
-                        ).fetchone():
-                            id_col = "plate_id" if table == "plate_metadata_audit" else "id"
-                            cols = {
-                                str(r[1])
-                                for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
-                            }
-                            if "plate_file" in cols:
-                                conn.execute(
-                                    f"UPDATE {table} SET plate_file = ? "
-                                    f"WHERE {id_col} = ? OR plate_file = ?",
-                                    (effective_plate_file, plate_id, plate_file),
-                                )
                 conn.commit()
                 return locked_export_file, effective_plate_file
 
