@@ -53,4 +53,5 @@ select = ["E", "F", "I", "UP", "B"]
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
 ]
