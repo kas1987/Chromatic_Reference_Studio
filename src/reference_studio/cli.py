@@ -100,3 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Subcommand {cmd_name!r} is not yet installed/implemented ({exc}).", file=sys.stderr)
         return 2
     return int(handler(rest))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

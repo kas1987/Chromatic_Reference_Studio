@@ -23,6 +23,7 @@ param(
 $ErrorActionPreference = "Stop"
 $TaskName = "ChromaticReferenceStudio"
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$PythonW = Join-Path $Repo ".venv\Scripts\pythonw.exe"
 $Exe = Join-Path $Repo ".venv\Scripts\ref-studio.exe"
 
 if ($Status) {
@@ -42,9 +43,9 @@ if ($Remove) {
   return
 }
 
-if (-not (Test-Path $Exe)) { throw "Missing $Exe. Create the venv first: python -m venv .venv; .venv\Scripts\pip install -e .[dev,triage]" }
+if (-not (Test-Path $PythonW)) { throw "Missing $PythonW. Create the venv first: python -m venv .venv; .venv\Scripts\pip install -e .[dev,triage]" }
 
-$action = New-ScheduledTaskAction -Execute $Exe -Argument "serve --port $Port" -WorkingDirectory $Repo
+$action = New-ScheduledTaskAction -Execute $PythonW -Argument "-m reference_studio.cli serve --port $Port" -WorkingDirectory $Repo
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $settings = New-ScheduledTaskSettingsSet `
   -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -54,5 +55,5 @@ $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interac
 
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
   -Settings $settings -Principal $principal -Force | Out-Null
-Write-Host "Installed task $TaskName (runs at logon): $Exe serve --port $Port"
+Write-Host "Installed task $TaskName (runs hidden at logon): $PythonW -m reference_studio.cli serve --port $Port"
 Write-Host "Start now with: Start-ScheduledTask -TaskName $TaskName   (stop any manual :$Port server first)"
