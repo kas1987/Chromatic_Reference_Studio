@@ -411,7 +411,34 @@ canvas {
 *::-webkit-scrollbar-track{background:transparent}
 *::-webkit-scrollbar-thumb{background:rgba(238,241,248,.55);border-radius:999px;border:2px solid transparent;background-clip:padding-box}
 *::-webkit-scrollbar-corner{background:transparent}
-body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightness(.7)}
+body.is-privacy .album-phone,body.is-privacy .thumb img,body.is-privacy .ov-cover img{filter:blur(8px) brightness(.7)}
+.ov-wrap{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;padding:12px 14px;overflow:auto}
+.ov-wrap[hidden]{display:none}
+.ov-head{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--qr-border);background:rgba(15,23,42,.55)}
+.ov-stats{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--qr-muted);font-variant-numeric:tabular-nums}
+.ov-stat{padding:3px 8px;border-radius:999px;border:1px solid var(--qr-border);background:var(--qr-raised);color:var(--qr-ink);font-size:11px;font-weight:600}
+.ov-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
+.ov-search{height:28px;width:min(220px,42vw);font-size:12px}
+.ov-select{height:28px;font-size:11px;padding:2px 8px}
+.ov-pills{display:flex;gap:4px;align-items:center}
+.ov-pill{padding:4px 9px;border-radius:999px;border:1px solid var(--qr-border);background:transparent;color:var(--qr-muted);font-size:11px;font-weight:600}
+.ov-pill:hover{background:var(--qr-raised);color:var(--qr-ink)}
+.ov-pill.is-on{border-color:var(--qr-accent);background:rgba(56,189,248,.14);color:var(--qr-accent)}
+.ov-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px;align-content:start}
+.ov-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:12px;border:1px solid var(--qr-border);background:rgba(15,23,42,.65);color:var(--qr-ink);text-align:left;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease}
+.ov-card:hover{transform:translateY(-2px);border-color:rgba(56,189,248,.55);box-shadow:0 10px 24px rgba(0,0,0,.38)}
+.ov-card:focus-visible{outline:2px solid var(--qr-accent);outline-offset:2px}
+.ov-card.is-on{border-color:var(--qr-accent);box-shadow:0 0 0 1px var(--qr-accent)}
+.ov-cover{position:relative;width:100%;aspect-ratio:4/5;border-radius:8px;overflow:hidden;background:linear-gradient(180deg,#1e293b,#0f172a);display:grid;place-items:center}
+.ov-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.ov-letter{font-size:32px;font-weight:700;color:var(--qr-muted)}
+.ov-done{position:absolute;right:6px;top:6px;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:999px;background:#14532d;color:#4ade80;font-size:12px;font-style:normal;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.ov-title{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-sub{font-size:11px;color:var(--qr-muted);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-bar{display:flex;height:5px;width:100%;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.08)}
+.ov-bar-lock{background:#22c55e}
+.ov-bar-tag{background:#38bdf8}
+.ov-empty{padding:28px;text-align:center;color:var(--qr-muted);font-size:13px}
 .left-shut #album-drawer .hdr,.right-shut #tag-drawer .hdr{border:none;justify-content:center;padding-bottom:0}
 .plate-dock{display:flex;flex-direction:column;gap:6px;padding:8px 12px 10px;border-top:1px solid rgba(255,255,255,.08)}
 .plate-line{display:flex;align-items:center;gap:8px;min-width:0}
@@ -551,12 +578,34 @@ body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightn
           </div>
         </details>
         <div class="chips" style="margin-left:auto;">
+          <button type="button" class="btn" id="btn-view-mode" title="Toggle Albums overview">Overview</button>
           <button type="button" class="btn" id="btn-depth-peek" title="Depth peek (D)" aria-label="Depth peek">Depth</button>
           <button type="button" class="btn" id="btn-prev" title="Previous" aria-label="Previous">&larr;</button>
           <span id="counter" class="qr-telemetry" style="padding:5px 4px;">0 / 0</span>
           <button type="button" class="btn" id="btn-next" title="Skip" aria-label="Skip">&rarr;</button>
         </div>
       </div>
+      <section class="ov-wrap" id="overview-view" aria-label="Albums overview" hidden>
+        <div class="ov-head">
+          <div class="ov-stats" id="ov-stats"></div>
+          <div class="ov-controls">
+            <input type="search" class="ov-search" id="ov-search" placeholder="Find album or profile…" aria-label="Find album or profile" />
+            <div class="ov-pills" id="ov-pills" role="group" aria-label="Album status filter">
+              <button type="button" class="ov-pill is-on" data-ov-filter="all">All</button>
+              <button type="button" class="ov-pill" data-ov-filter="open">Needs work</button>
+              <button type="button" class="ov-pill" data-ov-filter="done">Locked</button>
+            </div>
+            <select class="ov-select" id="ov-sort" aria-label="Sort albums">
+              <option value="remaining">Most remaining</option>
+              <option value="count">Most plates</option>
+              <option value="name">Alphabetical</option>
+              <option value="locked">Most locked</option>
+            </select>
+            <button type="button" class="btn" id="ov-enter-tagger">Tagging &rarr;</button>
+          </div>
+        </div>
+        <div class="ov-grid" id="ov-grid"></div>
+      </section>
       <div class="stage-canvas-area">
         <canvas id="tag-canvas" class="is-blurred" width="640" height="640"></canvas>
         <img id="depth-img" class="depth-peek is-blurred" alt="DA3 Depth Map" />
@@ -818,6 +867,10 @@ const state = {
   shoots: [],
   linkedMiss: "",
   saving: false,
+  viewMode: "overview",
+  ovQuery: "",
+  ovFilter: "all",
+  ovSort: "remaining",
   layout: {
     albums: clampSpan(localStorage.getItem("crs.albums"), 180, 480, 240),
     tags: clampSpan(localStorage.getItem("crs.tags"), 240, 560, 300),
@@ -1029,7 +1082,7 @@ function updateStatsUI(stats) {
   const revN = stats.by_status?.review_queue ?? 0;
   document.getElementById("studio-telemetry").textContent = `${stats.total_tagged} (${lockedN} lock / ${revN} rev)`;
   const hist = document.getElementById("depth-hist");
-  hist.innerHTML = "";
+  hist.replaceChildren();
   for (let d = 1; d <= 5; d += 1) {
     const box = document.createElement("div");
     box.className = "stat-box";
@@ -1195,8 +1248,152 @@ async function fetchFilters() {
 
 function selectAlbum(key) {
   document.getElementById("f-shoot").value = key;
+  setViewMode("tagger");
   paintAlbums();
   fetchPlates();
+}
+
+function setViewMode(mode) {
+  state.viewMode = mode === "overview" ? "overview" : "tagger";
+  const ov = document.getElementById("overview-view");
+  const canvasArea = document.querySelector(".stage-canvas-area");
+  const dock = document.querySelector(".plate-dock");
+  const btn = document.getElementById("btn-view-mode");
+  const isOv = state.viewMode === "overview";
+  if (ov) ov.hidden = !isOv;
+  if (canvasArea) canvasArea.hidden = isOv;
+  if (dock) dock.hidden = isOv;
+  if (btn) {
+    btn.textContent = isOv ? "Tagging" : "Overview";
+    btn.classList.toggle("is-on", isOv);
+  }
+  if (isOv) paintOverview();
+}
+
+function paintOverview() {
+  const grid = document.getElementById("ov-grid");
+  const statsEl = document.getElementById("ov-stats");
+  if (!grid || !statsEl) return;
+  const current = document.getElementById("f-shoot").value;
+  const q = state.ovQuery.trim().toLowerCase();
+  const shoots = state.shoots || [];
+
+  let totalPlates = 0;
+  let totalTagged = 0;
+  let totalLocked = 0;
+  for (const sk of shoots) {
+    totalPlates += Number(sk.count || 0);
+    totalTagged += Number(sk.tagged_count || 0);
+    totalLocked += Number(sk.locked_count || 0);
+  }
+  const totalOpen = Math.max(0, totalPlates - totalTagged);
+  statsEl.replaceChildren();
+  [
+    `${shoots.length} albums`,
+    `${totalPlates} plates`,
+    `${totalLocked} locked`,
+    `${totalTagged} tagged`,
+    `${totalOpen} untagged`
+  ].forEach((label) => {
+    const pill = document.createElement("span");
+    pill.className = "ov-stat";
+    pill.textContent = label;
+    statsEl.appendChild(pill);
+  });
+
+  const filtered = shoots.filter((sk) => {
+    const count = Number(sk.count || 0);
+    const locked = Number(sk.locked_count || 0);
+    if (state.ovFilter === "open" && count > 0 && locked >= count) return false;
+    if (state.ovFilter === "done" && !(count > 0 && locked >= count)) return false;
+    if (!q) return true;
+    const hay = `${sk.profile || ""} ${sk.shoot_key || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const sorted = filtered.toSorted((a, b) => {
+    const aCount = Number(a.count || 0);
+    const bCount = Number(b.count || 0);
+    const aLocked = Number(a.locked_count || 0);
+    const bLocked = Number(b.locked_count || 0);
+    if (state.ovSort === "count") return bCount - aCount;
+    if (state.ovSort === "locked") return bLocked - aLocked;
+    if (state.ovSort === "name") {
+      return String(a.profile || a.shoot_key).localeCompare(String(b.profile || b.shoot_key));
+    }
+    return (bCount - bLocked) - (aCount - aLocked);
+  });
+
+  grid.replaceChildren();
+  if (!sorted.length) {
+    const empty = document.createElement("div");
+    empty.className = "ov-empty";
+    empty.textContent = "No albums match this filter.";
+    grid.appendChild(empty);
+    return;
+  }
+
+  for (const sk of sorted) {
+    const count = Number(sk.count || 0);
+    const tagged = Number(sk.tagged_count || 0);
+    const locked = Number(sk.locked_count || 0);
+    const isDone = count > 0 && locked >= count;
+    const lockPct = count > 0 ? Math.min(100, Math.round((locked / count) * 100)) : 0;
+    const tagOnlyPct = count > 0 ? Math.min(100 - lockPct, Math.max(0, Math.round(((tagged - locked) / count) * 100))) : 0;
+
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ov-card" + (sk.shoot_key === current ? " is-on" : "");
+
+    const cover = document.createElement("div");
+    cover.className = "ov-cover";
+    if (sk.cover_url) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.src = sk.cover_url;
+      cover.appendChild(img);
+    } else {
+      const letter = document.createElement("span");
+      letter.className = "ov-letter";
+      letter.textContent = String(sk.profile || sk.shoot_key || "?").slice(0, 1).toUpperCase();
+      cover.appendChild(letter);
+    }
+    if (isDone) {
+      const done = document.createElement("i");
+      done.className = "ov-done";
+      done.textContent = "✓";
+      cover.appendChild(done);
+    }
+
+    const title = document.createElement("div");
+    title.className = "ov-title";
+    title.textContent = sk.profile || sk.shoot_key;
+
+    const sub = document.createElement("div");
+    sub.className = "ov-sub";
+    sub.textContent = `${count} plates · ${tagged} tag · ${locked} lock`;
+
+    const bar = document.createElement("div");
+    bar.className = "ov-bar";
+    if (lockPct > 0) {
+      const segLock = document.createElement("span");
+      segLock.className = "ov-bar-lock";
+      segLock.style.width = `${lockPct}%`;
+      bar.appendChild(segLock);
+    }
+    if (tagOnlyPct > 0) {
+      const segTag = document.createElement("span");
+      segTag.className = "ov-bar-tag";
+      segTag.style.width = `${tagOnlyPct}%`;
+      bar.appendChild(segTag);
+    }
+
+    card.append(cover, title, sub, bar);
+    card.addEventListener("click", () => selectAlbum(sk.shoot_key));
+    grid.appendChild(card);
+  }
 }
 
 function paintAlbums() {
@@ -1673,6 +1870,26 @@ document.getElementById("btn-depth-peek").addEventListener("click", () => {
   depthImg.classList.toggle("is-visible", state.depthPeek && Boolean(cur?.depth_url));
 });
 
+document.getElementById("btn-view-mode").addEventListener("click", () => {
+  setViewMode(state.viewMode === "overview" ? "tagger" : "overview");
+});
+document.getElementById("ov-enter-tagger").addEventListener("click", () => setViewMode("tagger"));
+document.getElementById("ov-search").addEventListener("input", (ev) => {
+  state.ovQuery = ev.target.value || "";
+  paintOverview();
+});
+document.getElementById("ov-sort").addEventListener("change", (ev) => {
+  state.ovSort = ev.target.value || "remaining";
+  paintOverview();
+});
+document.querySelectorAll("#ov-pills .ov-pill").forEach((pill) => {
+  pill.addEventListener("click", () => {
+    state.ovFilter = pill.dataset.ovFilter || "all";
+    document.querySelectorAll("#ov-pills .ov-pill").forEach((p) => p.classList.toggle("is-on", p === pill));
+    paintOverview();
+  });
+});
+
 ["f-act", "f-shoot", "f-profile", "f-status", "f-depth", "f-multi", "f-hide-bursts"].forEach((id) =>
   document.getElementById(id).addEventListener("change", () => { paintAlbums(); fetchPlates(); })
 );
@@ -1765,6 +1982,15 @@ window.addEventListener("hashchange", openCanvasFromLocation);
   openCanvasFromLocation();
   await fetchFilters();
   const boot = applyBootQuery();
+  const q = new URLSearchParams(window.location.search);
+  const directTagger = Boolean(
+    boot.preferPlate ||
+    (q.get("shoot") || q.get("shoot_key") || "").trim() ||
+    (q.get("status_filter") || "").trim() ||
+    (q.get("panel") || "").trim() ||
+    (window.location.hash || "").replace(/^#/, "") === "canvas"
+  );
+  setViewMode(directTagger ? "tagger" : "overview");
   paintAlbums();
   await fetchPlates(boot);
 })();
