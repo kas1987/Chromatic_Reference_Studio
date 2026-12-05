@@ -1087,3 +1087,80 @@ def test_invalid_mask_does_not_write_or_delete_sibling_masks(tmp_path: Path) -> 
     assert _row(lib, plate_id)["fluid_mask_file"] == saved["saved_masks"]["fluid"]
     masks = list((lib.ref_lib_root / "maps" / "depth_tags").glob("*"))
     assert masks == [fluid_path]
+
+
+def test_failed_lock_replace_keeps_previous_export_and_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lib = _seed(tmp_path / "ref")
+    plate_id = "shoot:album_test:001.jpg"
+    plate_file = "shoots/album_test/plates/001.jpg"
+    first = lib.commit_depth_tag(
+        {
+            "plate_id": plate_id,
+            "plate_file": plate_file,
+            "sha256": "deadbeefcafe01",
+            "human_act": "solo",
+            "act_site": "non_penetrative",
+            "depth_level": 1,
+            "quality_tier": "gold_reference",
+            "review_status": "locked",
+        }
+    )
+    first_export = lib.ref_lib_root / first["locked_export_file"]
+    assert first_export.is_file()
+    before_row = dict(_row(lib, plate_id))
+
+    def _fail_link(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr("reference_studio.library.os.link", _fail_link)
+    monkeypatch.setattr("reference_studio.library.shutil.copy2", _fail_link)
+
+    with pytest.raises(OSError, match="disk full"):
+        lib.commit_depth_tag(
+            {
+                "plate_id": plate_id,
+                "plate_file": plate_file,
+                "human_act": "oral",
+                "act_site": "oral_single",
+                "depth_level": 2,
+                "review_status": "locked",
+            }
+        )
+    assert first_export.is_file()
+    assert dict(_row(lib, plate_id)) == before_row
+
+    # Also protect an existing non-hardlinked export at the same destination path.
+    first_export.unlink()
+    first_export.write_bytes(b"prior-export")
+    with pytest.raises(OSError, match="disk full"):
+        lib.commit_depth_tag(
+            {
+                "plate_id": plate_id,
+                "plate_file": plate_file,
+                "human_act": "solo",
+                "act_site": "non_penetrative",
+                "depth_level": 1,
+                "review_status": "locked",
+            }
+        )
+    assert first_export.is_file()
+    assert first_export.read_bytes() == b"prior-export"
+    assert dict(_row(lib, plate_id)) == before_row
+
+    monkeypatch.undo()
+    relocked = lib.commit_depth_tag(
+        {
+            "plate_id": plate_id,
+            "plate_file": plate_file,
+            "human_act": "oral",
+            "act_site": "oral_single",
+            "depth_level": 2,
+            "review_status": "locked",
+        }
+    )
+    second_export = lib.ref_lib_root / relocked["locked_export_file"]
+    assert relocked["locked_export_file"].startswith("user_reviewed/oral_single/")
+    assert second_export.is_file()
+    assert not first_export.exists()

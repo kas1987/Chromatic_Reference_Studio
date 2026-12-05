@@ -1516,11 +1516,23 @@ class ReferenceLibrary:
                     return rel_dest
             except OSError:
                 pass
-            dest_path.unlink(missing_ok=True)
+        # Stage new link/copy before replacing dest_path so a failed relock keeps prior export.
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{stem}_",
+            suffix=f"{ext}.tmp",
+            dir=str(dest_path.parent),
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        tmp_path.unlink(missing_ok=True)
         try:
-            os.link(src_path, dest_path)
-        except OSError:
-            shutil.copy2(src_path, dest_path)
+            try:
+                os.link(src_path, tmp_path)
+            except OSError:
+                shutil.copy2(src_path, tmp_path)
+            os.replace(tmp_path, dest_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
         return rel_dest
 
     def commit_depth_tag(self, body: dict[str, Any]) -> dict[str, Any]:
