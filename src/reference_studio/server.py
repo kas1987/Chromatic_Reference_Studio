@@ -4,41 +4,32 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import base64
 import inspect
-import io
-import json
-import os
-import re
-import shutil
-import tempfile
-from datetime import UTC, datetime
+import sqlite3
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from aiohttp import web
-from PIL import Image
 
 from .acts import CANONICAL_ACTS
-from .library import DepthTaggerFacets, PlatePage, ReferenceLibrary, default_ref_lib_root
+from .library import (
+    ACT_SITES,
+    CAMERA_ANGLES,
+    QUALITY_TIERS,
+    DepthTaggerFacets,
+    PlatePage,
+    ReferenceLibrary,
+    default_ref_lib_root,
+)
 from .path_guard import (
     PathTraversalError,
     is_loopback_remote,
-    normalize_relative_posix,
     validate_relative_path,
 )
 from .route_helpers import ALLOWED_IMAGE_EXTENSIONS, error_response_for, parse_json_object
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
-
-ACT_SITES: tuple[str, ...] = (
-    "vaginal_single",
-    "anal_single",
-    "oral_single",
-    "multi_site",
-    "non_penetrative",
-)
 
 DEPTH_LEVELS: dict[int, str] = {
     1: "1 · All out / no penetration",
@@ -48,102 +39,12 @@ DEPTH_LEVELS: dict[int, str] = {
     5: "5 · Full insertion / hilt maxed",
 }
 
-CAMERA_ANGLES: tuple[str, ...] = (
-    "pov",
-    "doggy_rear",
-    "side_profile",
-    "front_missionary",
-    "cowgirl_top",
-    "closeup_macro",
-)
-
-QUALITY_TIERS: tuple[str, ...] = (
-    "gold_reference",
-    "studio_ok",
-    "lived_in_accurate",
-    "occluded_skip",
-    "reject_bad",
-)
-
-REVIEW_STATUSES: tuple[str, ...] = ("draft", "review_queue", "locked")
 SECONDARY_ACT_OPTIONS: tuple[str, ...] = CANONICAL_ACTS
-
-_MAX_MASK_B64_BYTES = 16 * 1024 * 1024
 
 
 def ensure_depth_tags_schema(db_path: Path) -> None:
     """Create or migrate plate_depth_tags, plate_metadata_audit, and archive tables."""
     ReferenceLibrary(db_path=db_path).ensure_schema()
-
-
-def _decode_mask_png(payload: str) -> bytes | None:
-    raw = str(payload or "").strip()
-    if not raw:
-        return None
-    if raw.startswith("data:image"):
-        parts = raw.split(",", 1)
-        if len(parts) != 2:
-            return None
-        raw = parts[1]
-    if len(raw) > _MAX_MASK_B64_BYTES:
-        return None
-    try:
-        blob = base64.b64decode(raw, validate=False)
-        with Image.open(io.BytesIO(blob)) as im:
-            gray = im.convert("L")
-            out = io.BytesIO()
-            gray.save(out, format="PNG")
-            return out.getvalue()
-    except Exception:
-        return None
-
-
-def _atomic_write_bytes(dest: Path, raw: bytes) -> None:
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".tmp_{dest.stem}_", suffix=".png")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(raw)
-        os.replace(tmp_path, dest)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
-
-
-def _materialize_user_reviewed_link(
-    resolved_ref: Path,
-    plate_file: str,
-    act_site: str,
-    act_group: str,
-    quality_tier: str,
-    stem: str,
-) -> str:
-    """Hardlink (or copy) a locked source plate into user_reviewed/<bucket>/ without deleting it."""
-    src_path, _ = validate_relative_path(plate_file, resolved_ref)
-    if not src_path.is_file():
-        raise FileNotFoundError(f"Source plate not found: {plate_file}")
-    if quality_tier == "reject_bad":
-        bucket = "_rejected"
-    else:
-        raw_bucket = (act_site or act_group or "general").strip()
-        bucket = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in raw_bucket)
-    ext = src_path.suffix.lower() or ".jpg"
-    rel_dest = f"user_reviewed/{bucket}/{stem}{ext}"
-    dest_path, _ = validate_relative_path(rel_dest, resolved_ref)
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    if dest_path.exists():
-        try:
-            if os.path.samefile(src_path, dest_path):
-                return rel_dest
-        except OSError:
-            pass
-        dest_path.unlink(missing_ok=True)
-    try:
-        os.link(src_path, dest_path)
-    except OSError:
-        shutil.copy2(src_path, dest_path)
-    return rel_dest
 
 
 def _img_url(rel: str | None) -> str:
@@ -160,6 +61,8 @@ def _filters_payload(facets: DepthTaggerFacets) -> dict[str, Any]:
             {
                 "shoot_key": row.shoot_key,
                 "count": row.count,
+                "tagged_count": row.tagged_count,
+                "locked_count": row.locked_count,
                 "profile": row.profile,
                 "cover_url": _img_url(row.cover),
             }
@@ -223,12 +126,57 @@ def _build_ui_html() -> str:
         f'<button type="button" class="chip" data-sec-act="{a}">{a}</button>'
         for a in SECONDARY_ACT_OPTIONS
     )
+    human_act_buttons = "\n".join(
+        f'<button type="button" class="chip" data-human-act="{a}" title="{a}">{a}</button>'
+        for a in CANONICAL_ACTS
+    )
+    fluid_buttons = "\n".join(
+        f'<button type="button" class="chip" data-fluid="{v}" title="{v}">{v}</button>'
+        for v in ("none", "visible", "subject")
+    )
+    disposition_buttons = "\n".join(
+        f'<button type="button" class="chip" data-disposition="{v}" title="{v}">{v}</button>'
+        for v in ("", "reject", "archive")
+        if v
+    )
+    disposition_buttons = (
+        '<button type="button" class="chip" data-disposition="" title="clear">clear</button>\n'
+        + disposition_buttons
+    )
+    insertion_site_buttons = "\n".join(
+        f'<button type="button" class="chip" data-insertion-site="{v}" title="{v}">{v}</button>'
+        for v in ("vaginal", "anal")
+    )
+    cast_buttons = "\n".join(
+        f'<button type="button" class="chip" data-cast="{v}" title="{label}">{label}</button>'
+        for v, label in (
+            ("couple", "couple 2"),
+            ("small", "small 3–4"),
+            ("gang", "gang 5–9"),
+            ("crowd", "crowd 10+"),
+        )
+    )
+    fluid_source_buttons = "\n".join(
+        f'<button type="button" class="chip" data-fluid-sources="{v}" title="{v}">{v}</button>'
+        for v in ("single", "multi", "extreme")
+    )
+    fluid_amount_buttons = "\n".join(
+        f'<button type="button" class="chip" data-fluid-amount="{v}" title="{v}">{v}</button>'
+        for v in ("normal", "excess")
+    )
     return (
         html.replace("__DEPTH_BUTTONS__", depth_buttons)
         .replace("__SITE_BUTTONS__", site_buttons)
         .replace("__ANGLE_BUTTONS__", angle_buttons)
         .replace("__QUAL_BUTTONS__", qual_buttons)
         .replace("__SEC_ACT_BUTTONS__", sec_buttons)
+        .replace("__HUMAN_ACT_BUTTONS__", human_act_buttons)
+        .replace("__FLUID_BUTTONS__", fluid_buttons)
+        .replace("__DISPOSITION_BUTTONS__", disposition_buttons)
+        .replace("__INSERTION_SITE_BUTTONS__", insertion_site_buttons)
+        .replace("__CAST_BUTTONS__", cast_buttons)
+        .replace("__FLUID_SOURCE_BUTTONS__", fluid_source_buttons)
+        .replace("__FLUID_AMOUNT_BUTTONS__", fluid_amount_buttons)
     )
 
 
@@ -388,220 +336,15 @@ def create_app(
         if err is not None:
             return err
         assert body is not None
-
-        plate_id = str(body.get("plate_id") or "").strip()
-        source_table = str(body.get("source_table") or "shoot_plates").strip()
-        sha256 = str(body.get("sha256") or "").strip()
-        plate_file = normalize_relative_posix(str(body.get("plate_file") or "").strip())
-        if not plate_id or not plate_file:
-            return web.json_response({"error": "Missing plate_id or plate_file"}, status=400)
-
-        raw_depth = body.get("depth_level")
-        depth_level: int | None = None
-        if raw_depth is not None and raw_depth != "":
-            try:
-                depth_level = int(raw_depth)
-            except (TypeError, ValueError):
-                return web.json_response({"error": "depth_level must be 1..5"}, status=400)
-            if depth_level < 1 or depth_level > 5:
-                return web.json_response({"error": "depth_level must be 1..5"}, status=400)
-
-        act_site = str(body.get("act_site") or "").strip()
-        if act_site and act_site not in ACT_SITES:
-            return web.json_response({"error": f"Invalid act_site {act_site!r}"}, status=400)
-        camera_angle = str(body.get("camera_angle") or "").strip()
-        if camera_angle and camera_angle not in CAMERA_ANGLES:
-            msg = f"Invalid camera_angle {camera_angle!r}"
-            return web.json_response({"error": msg}, status=400)
-        quality_tier = str(body.get("quality_tier") or "").strip()
-        if quality_tier and quality_tier not in QUALITY_TIERS:
-            msg = f"Invalid quality_tier {quality_tier!r}"
-            return web.json_response({"error": msg}, status=400)
-        review_status = str(body.get("review_status") or "draft").strip().lower()
-        if review_status not in REVIEW_STATUSES:
-            msg = f"Invalid review_status {review_status!r}"
-            return web.json_response({"error": msg}, status=400)
-
-        act_group = str(body.get("act_group") or "").strip()
-        notes = str(body.get("notes") or "").strip()
-        raw_anns = body.get("annotations_json", [])
-        anns_str = raw_anns if isinstance(raw_anns, str) else json.dumps(raw_anns)
-        has_sec_field = "confirmed_secondary_acts_json" in body
-        raw_sec = body.get("confirmed_secondary_acts_json", [])
-        if isinstance(raw_sec, str):
-            try:
-                sec_list = json.loads(raw_sec)
-            except json.JSONDecodeError:
-                sec_list = []
-        elif isinstance(raw_sec, list):
-            sec_list = raw_sec
-        else:
-            sec_list = []
-        clean_sec = [str(s).strip() for s in sec_list if str(s).strip() in SECONDARY_ACT_OPTIONS]
-        sec_str_payload = json.dumps(sorted(set(clean_sec)))
-
-        raw_stem = sha256[:12] if sha256 else plate_id
-        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", raw_stem).strip("._-")[:24] or "plate"
-        masks_dir = (resolved_ref / "maps" / "depth_tags").resolve()
-        saved_masks: dict[str, str] = {}
-
-        def _save_and_upsert() -> tuple[str, str]:
-            now_iso = datetime.now(UTC).isoformat()
-            with lib.connect() as conn:
-                existing = conn.execute(
-                    """
-                    SELECT plate_id, insertion_mask_file, shaft_mask_file, fluid_mask_file,
-                           avoid_mask_file, locked_export_file,
-                           confirmed_secondary_acts_json
-                    FROM plate_depth_tags
-                    WHERE plate_id = ?
-                       OR (COALESCE(plate_file, '') != '' AND plate_file = ?)
-                    ORDER BY (plate_id = ?) DESC, updated_at DESC
-                    LIMIT 1
-                    """,
-                    (plate_id, plate_file, plate_id),
-                ).fetchone()
-                target_plate_id = str(existing["plate_id"]) if existing else plate_id
-                sec_str = (
-                    sec_str_payload
-                    if has_sec_field
-                    else (
-                        str(existing["confirmed_secondary_acts_json"] or "[]") if existing else "[]"
-                    )
-                )
-
-                final_masks: dict[str, str] = {}
-                for key, suffix, col in (
-                    ("insertion_mask_data_url", "insertion", "insertion_mask_file"),
-                    ("shaft_mask_data_url", "shaft", "shaft_mask_file"),
-                    ("fluid_mask_data_url", "fluid", "fluid_mask_file"),
-                    ("avoid_mask_data_url", "avoid", "avoid_mask_file"),
-                ):
-                    old_rel = str(existing[col] or "").strip() if existing else ""
-                    mask_target, _ = validate_relative_path(f"{stem}_{suffix}.png", masks_dir)
-                    if key in body:
-                        payload = str(body.get(key) or "").strip()
-                        if payload:
-                            png_bytes = _decode_mask_png(payload)
-                            if png_bytes is None:
-                                raise ValueError(f"Invalid PNG data URL for {key}")
-                            rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
-                            _atomic_write_bytes(mask_target, png_bytes)
-                            saved_masks[suffix] = rel_mask
-                            final_masks[suffix] = rel_mask
-                        else:
-                            # Explicitly cleared in UI -> remove stale mask file and DB value
-                            final_masks[suffix] = ""
-                            if old_rel:
-                                try:
-                                    stale_p, _ = validate_relative_path(old_rel, resolved_ref)
-                                    stale_p.unlink(missing_ok=True)
-                                except (PathTraversalError, OSError):
-                                    pass
-                            mask_target.unlink(missing_ok=True)
-                    else:
-                        final_masks[suffix] = old_rel
-
-                old_locked = str(existing["locked_export_file"] or "").strip() if existing else ""
-                effective_plate_file = plate_file
-                if review_status == "locked":
-                    locked_export_file = _materialize_user_reviewed_link(
-                        resolved_ref,
-                        plate_file,
-                        act_site,
-                        act_group,
-                        quality_tier,
-                        stem,
-                    )
-                else:
-                    locked_export_file = ""
-                if old_locked and old_locked != locked_export_file:
-                    try:
-                        stale_link, _ = validate_relative_path(old_locked, resolved_ref)
-                        user_rev_root = (resolved_ref / "user_reviewed").resolve()
-                        if user_rev_root in stale_link.resolve().parents:
-                            stale_link.unlink(missing_ok=True)
-                    except (PathTraversalError, OSError):
-                        pass
-
-                confidence_tier = "locked_human" if review_status == "locked" else "verified_cpu"
-                conn.execute(
-                    """
-                    INSERT INTO plate_depth_tags (
-                        plate_id, source_table, sha256, plate_file, act_group,
-                        act_site, depth_level, camera_angle, quality_tier, notes,
-                        annotations_json, insertion_mask_file, shaft_mask_file,
-                        fluid_mask_file, avoid_mask_file, review_status,
-                        locked_export_file, confirmed_secondary_acts_json,
-                        written_by, source_evidence, confidence_tier, supersedes_id,
-                        updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(plate_id) DO UPDATE SET
-                        act_site = excluded.act_site,
-                        depth_level = excluded.depth_level,
-                        camera_angle = excluded.camera_angle,
-                        quality_tier = excluded.quality_tier,
-                        notes = excluded.notes,
-                        annotations_json = excluded.annotations_json,
-                        insertion_mask_file = excluded.insertion_mask_file,
-                        shaft_mask_file = excluded.shaft_mask_file,
-                        fluid_mask_file = excluded.fluid_mask_file,
-                        avoid_mask_file = excluded.avoid_mask_file,
-                        review_status = excluded.review_status,
-                        locked_export_file = excluded.locked_export_file,
-                        confirmed_secondary_acts_json = excluded.confirmed_secondary_acts_json,
-                        written_by = excluded.written_by,
-                        source_evidence = excluded.source_evidence,
-                        confidence_tier = excluded.confidence_tier,
-                        supersedes_id = excluded.supersedes_id,
-                        updated_at = excluded.updated_at
-                    """,
-                    (
-                        target_plate_id,
-                        source_table,
-                        sha256,
-                        effective_plate_file,
-                        act_group,
-                        act_site,
-                        depth_level,
-                        camera_angle,
-                        quality_tier,
-                        notes,
-                        anns_str,
-                        final_masks["insertion"],
-                        final_masks["shaft"],
-                        final_masks["fluid"],
-                        final_masks["avoid"],
-                        review_status,
-                        locked_export_file,
-                        sec_str,
-                        "human_tagger",
-                        plate_id,
-                        confidence_tier,
-                        plate_id,
-                        now_iso,
-                    ),
-                )
-                conn.commit()
-                return locked_export_file, effective_plate_file
-
         try:
-            locked_file, effective_plate = await asyncio.to_thread(_save_and_upsert)
+            result = await asyncio.to_thread(lib.commit_depth_tag, body)
         except (ValueError, PathTraversalError, FileNotFoundError, FileExistsError) as exc:
             return web.json_response({"error": str(exc)}, status=400)
-        stats = await asyncio.to_thread(lib.depth_tag_stats)
-
-        return web.json_response(
-            {
-                "ok": True,
-                "plate_id": plate_id,
-                "review_status": review_status,
-                "locked_export_file": locked_file,
-                "saved_masks": saved_masks,
-                "stats": stats.as_dict(),
-            },
-            status=200,
-        )
+        except sqlite3.Error as exc:
+            return web.json_response({"error": str(exc)}, status=409)
+        except OSError as exc:
+            return web.json_response({"error": str(exc)}, status=409)
+        return web.json_response(result, status=200)
 
     @routes.get("/api/export")
     async def export_tags(request: web.Request) -> web.Response:

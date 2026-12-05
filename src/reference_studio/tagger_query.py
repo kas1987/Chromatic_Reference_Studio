@@ -20,6 +20,18 @@ _LOCKED_TRAINING_SQL = (
     "AND COALESCE(t.quality_tier, '') != 'reject_bad' "
     f"AND COALESCE(t.act_group, '') IN ({_CANONICAL_ACT_SQL_LIST})"
 )
+# Review status alone is not a depth tag. A blank status coalesced to 'draft'
+# matches every row; album progress counts stored tag content on that plate id.
+_DEPTH_TAG_PRESENT_SQL = (
+    "(t.depth_level IS NOT NULL "
+    "OR COALESCE(t.act_group, '') != '' "
+    "OR COALESCE(t.act_site, '') != '' "
+    "OR COALESCE(t.camera_angle, '') != '' "
+    "OR COALESCE(t.quality_tier, '') != '' "
+    "OR COALESCE(t.notes, '') != '' "
+    "OR COALESCE(t.fluid_presence, '') != '' "
+    "OR COALESCE(t.disposition, '') != '')"
+)
 _ACT_LABEL = "COALESCE(NULLIF({column}, ''), 'uncategorized')"
 _CATALOG_DEDUPE = (
     "WHERE COALESCE(p.sha256, '') = '' OR p.sha256 NOT IN "
@@ -82,6 +94,8 @@ class ShootCount:
     count: int
     profile: str = ""
     cover: str = ""
+    tagged_count: int = 0
+    locked_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +159,14 @@ class TaggerPlate:
     cpu_triage_flag: str
     laplacian_var: float | None
     training_act: str | None = None
+    human_act: str | None = None
     confidence_tier: str = ""
+    fluid_presence: str = ""
+    disposition: str = ""
+    insertion_site: str = ""
+    cast_scale: str = ""
+    fluid_sources: str = ""
+    fluid_amount: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -242,19 +263,41 @@ def load_tagger_facets(conn: sqlite3.Connection) -> DepthTaggerFacets:
             if "atlas_profile" in columns
             else "''"
         )
+        has_depth_tags = _table_exists(conn, "plate_depth_tags")
+        tagged_sql = (
+            "COALESCE((SELECT COUNT(DISTINCT s4.id) FROM shoot_plates s4 "
+            "JOIN plate_depth_tags t ON t.plate_id = s4.id "
+            "WHERE s4.shoot_key = sp.shoot_key "
+            f"AND {_DEPTH_TAG_PRESENT_SQL}), 0)"
+            if has_depth_tags
+            else "0"
+        )
+        locked_sql = (
+            "COALESCE((SELECT COUNT(DISTINCT s5.id) FROM shoot_plates s5 "
+            "JOIN plate_depth_tags t ON t.plate_id = s5.id "
+            "WHERE s5.shoot_key = sp.shoot_key "
+            f"AND {_DEPTH_TAG_PRESENT_SQL} "
+            "AND LOWER(COALESCE(t.review_status, '')) = 'locked'), 0)"
+            if has_depth_tags
+            else "0"
+        )
         shoots = tuple(
             ShootCount(
                 shoot_key=str(row["shoot_key"] or ""),
                 count=int(row["n"]),
                 profile=str(row["profile"] or ""),
                 cover=str(row["cover"] or ""),
+                tagged_count=int(row["tagged_n"] or 0),
+                locked_count=int(row["locked_n"] or 0),
             )
             for row in conn.execute(
                 "SELECT sp.shoot_key, COUNT(*) AS n, "
                 f"{profile_sql} AS profile, "
                 "(SELECT s3.plate_file FROM shoot_plates s3 "
                 "WHERE s3.shoot_key = sp.shoot_key AND TRIM(COALESCE(s3.plate_file, '')) != '' "
-                "ORDER BY s3.id LIMIT 1) AS cover "
+                "ORDER BY s3.id LIMIT 1) AS cover, "
+                f"{tagged_sql} AS tagged_n, "
+                f"{locked_sql} AS locked_n "
                 "FROM shoot_plates sp GROUP BY sp.shoot_key "
                 "ORDER BY n DESC, sp.shoot_key ASC"
             )
@@ -414,6 +457,11 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                    t.camera_angle,
                    t.quality_tier,
                    t.disposition,
+                   t.fluid_presence,
+                   t.insertion_site,
+                   t.cast_scale,
+                   t.fluid_sources,
+                   t.fluid_amount,
                    t.notes,
                    t.annotations_json,
                    t.review_status,
@@ -461,9 +509,16 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                COALESCE(t.review_status, '') AS review_status,
                COALESCE(t.confidence_tier, '') AS confidence_tier,
                CASE WHEN {_LOCKED_TRAINING_SQL} THEN t.act_group ELSE NULL END AS training_act,
+               t.act_group AS human_act,
                COALESCE(t.locked_export_file, '') AS locked_export_file,
                COALESCE(t.confirmed_secondary_acts_json, '[]')
                    AS confirmed_secondary_acts_json,
+               COALESCE(t.fluid_presence, '') AS fluid_presence,
+               COALESCE(t.disposition, '') AS disposition,
+               COALESCE(t.insertion_site, '') AS insertion_site,
+               COALESCE(t.cast_scale, '') AS cast_scale,
+               COALESCE(t.fluid_sources, '') AS fluid_sources,
+               COALESCE(t.fluid_amount, '') AS fluid_amount,
                COALESCE(ma.resolved_profile, '') AS resolved_profile,
                COALESCE(ma.atlas_linked, 0) AS atlas_linked,
                COALESCE(ma.atlas_slug, '') AS atlas_slug,
@@ -507,7 +562,14 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
             cpu_triage_flag=str(row["cpu_triage_flag"] or "keep"),
             laplacian_var=row["laplacian_var"],
             training_act=row["training_act"],
+            human_act=row["human_act"],
             confidence_tier=str(row["confidence_tier"] or ""),
+            fluid_presence=str(row["fluid_presence"] or ""),
+            disposition=str(row["disposition"] or ""),
+            insertion_site=str(row["insertion_site"] or ""),
+            cast_scale=str(row["cast_scale"] or ""),
+            fluid_sources=str(row["fluid_sources"] or ""),
+            fluid_amount=str(row["fluid_amount"] or ""),
         )
         for row in conn.execute(sql, [*params, page.limit, page.offset])
     )

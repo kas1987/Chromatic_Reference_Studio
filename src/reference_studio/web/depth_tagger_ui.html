@@ -354,6 +354,96 @@ canvas {
   font-weight: 600;
 }
 </style>
+<style>
+.qr-iconnav{display:flex;align-items:center;gap:4px}
+.qr-nav-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;border:1px solid transparent;color:var(--qr-muted);background:transparent}
+.qr-nav-icon svg{width:16px;height:16px}
+.qr-nav-icon:hover{background:var(--qr-raised);color:var(--qr-ink)}
+.qr-nav-icon.is-active{background:rgba(56,189,248,.14);border-color:var(--qr-accent);color:var(--qr-accent)}
+.qr-nav-icon:focus-visible{outline:2px solid var(--qr-accent);outline-offset:2px}
+.qr-telemetry{font-variant-numeric:tabular-nums;color:var(--qr-accent);font-size:12px;font-weight:600}
+.qr-topbar-end{display:flex;align-items:center;gap:8px;margin-left:auto}
+.qr-eye.is-on{color:#f87171;border-color:#f87171;background:rgba(248,113,113,.14)}
+.studio-shell{background:#0b0d12}
+.qr-topbar,.stage,.panel,.bar-pop{
+  background:color-mix(in srgb,#181b22 68%,transparent);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+  border:1px solid rgba(255,255,255,.1);
+  box-shadow:0 16px 40px rgba(0,0,0,.28)
+}
+.app{
+  grid-template-columns:var(--albums,240px) minmax(0,1fr) var(--tags,300px);
+  gap:10px;background:transparent;border:none;border-radius:0
+}
+.panel{position:relative;border:none;border-radius:16px;overflow:hidden}
+.stage{border-radius:16px;overflow:visible}
+.drawer-body{flex:1;min-height:0}
+.album-scroll{flex:1;min-height:0}
+.stage-canvas-area{overflow:hidden}
+.grip{position:absolute;top:10px;bottom:10px;width:8px;cursor:ew-resize;z-index:4}
+.grip-east{right:0}
+.grip-west{left:0}
+.drawer-body{display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto}
+.album-scroll{overflow:auto;display:flex;flex-direction:column;gap:2px}
+.album-row{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:6px 8px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--qr-ink);font-size:11px}
+.album-row:hover{background:rgba(255,255,255,.06)}
+.album-row.is-on{border-color:var(--qr-accent);background:rgba(56,189,248,.14);color:var(--qr-accent)}
+.album-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.album-n{color:var(--qr-muted);font-variant-numeric:tabular-nums}
+.left-shut #album-drawer .drawer-label,.left-shut #album-drawer .grip,.left-shut .album-name,.left-shut .album-n,
+.right-shut #tag-drawer .drawer-body,.right-shut #tag-drawer .drawer-label,.right-shut #tag-drawer .grip,
+.right-shut #tag-drawer #plate-status-pill{display:none}
+.album-phone{display:none;width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:8px}
+.left-shut .album-phone{display:block;width:64px;height:114px}
+.left-shut .album-row{padding:0;border-color:transparent;background:transparent}
+.left-shut .album-row.is-on{border-color:var(--qr-accent)}
+.left-shut .album-all{display:none}
+.left-shut .album-row.album-nocover .album-name{display:block;font-size:10px;line-height:1.25;white-space:normal;text-align:center}
+.left-shut .album-scroll{padding:4px;gap:6px}
+.rail-icons{display:none;flex-direction:column;align-items:center;gap:6px;padding:4px}
+.right-shut .rail-icons{display:flex}
+.rail-icons button{width:32px;height:32px;display:grid;place-items:center;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--qr-muted)}
+.rail-icons button:hover{background:rgba(255,255,255,.06);color:var(--qr-ink)}
+.rail-icons svg{width:16px;height:16px}
+*{scrollbar-width:thin;scrollbar-color:rgba(238,241,248,.55) transparent}
+*::-webkit-scrollbar{width:8px;height:8px;background:transparent}
+*::-webkit-scrollbar-track{background:transparent}
+*::-webkit-scrollbar-thumb{background:rgba(238,241,248,.55);border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+*::-webkit-scrollbar-corner{background:transparent}
+body.is-privacy .album-phone,body.is-privacy .thumb img{filter:blur(8px) brightness(.7)}
+.left-shut #album-drawer .hdr,.right-shut #tag-drawer .hdr{border:none;justify-content:center;padding-bottom:0}
+.plate-dock{display:flex;flex-direction:column;gap:6px;padding:8px 12px 10px;border-top:1px solid rgba(255,255,255,.08)}
+.plate-line{display:flex;align-items:center;gap:8px;min-width:0}
+.plate-line #plate-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thumb-strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+.thumb{flex:0 0 auto;width:56px;height:56px;padding:0;border-radius:8px;border:1px solid rgba(255,255,255,.12);overflow:hidden;background:rgba(0,0,0,.28)}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.thumb.is-on{border-color:var(--qr-accent);box-shadow:0 0 0 1px var(--qr-accent)}
+.stage.is-privacy .thumb img{filter:blur(8px) brightness(.7)}
+.stage-bar{position:relative;z-index:5}
+.bar-group{position:relative}
+.bar-group[open]{z-index:6}
+.bar-group>summary{list-style:none;cursor:pointer;padding:5px 9px;border-radius:6px;border:1px solid var(--qr-border);background:var(--qr-raised);color:var(--qr-ink);font-size:11px;font-weight:600}
+.bar-group>summary::-webkit-details-marker{display:none}
+.bar-group[open]>summary{border-color:var(--qr-accent);color:var(--qr-accent)}
+.bar-brief{margin-left:6px;font-weight:500;color:var(--qr-muted);max-width:28vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+.bar-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:min(320px,72vw);display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;border:1px solid var(--qr-border);background:var(--qr-surface);box-shadow:0 12px 28px rgba(0,0,0,.45)}
+.fold{border:1px solid var(--qr-border);border-radius:8px;background:var(--qr-bg)}
+.fold>summary{cursor:pointer;list-style:none;padding:6px 8px;font-size:11px;font-weight:600;color:var(--qr-muted)}
+.fold>summary::-webkit-details-marker{display:none}
+.fold[open]>summary{color:var(--qr-ink);border-bottom:1px solid var(--qr-border)}
+.fold-body{padding:8px}
+.chip.is-dim{opacity:.35;filter:blur(1px);cursor:default}
+.chip.is-dim:hover{background:var(--qr-raised);border-color:var(--qr-border)}
+.depth-btn{width:auto}
+.human-tip{min-height:2.4em;margin:0 0 8px;padding:6px 8px;border-radius:8px;border:1px solid var(--qr-border);background:rgba(56,189,248,.06);color:var(--qr-muted);font-size:11px;line-height:1.35}
+.human-tip.is-warn{border-color:rgba(248,113,113,.45);color:#fca5a5;background:rgba(127,29,29,.25)}
+.album-row{position:relative}
+.album-done{position:absolute;right:6px;top:6px;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:999px;background:#14532d;color:#4ade80;font-size:11px;line-height:1}
+.thumb{position:relative}
+.thumb-done{position:absolute;right:4px;top:4px;display:inline-grid;place-items:center;width:14px;height:14px;border-radius:999px;background:#14532d;color:#4ade80;font-size:10px;line-height:1}
+</style>
 </head>
 <body data-theme="dark" data-page="tagger">
 <div class="studio-shell">
@@ -362,160 +452,195 @@ canvas {
       <span class="qr-brand-dot" aria-hidden="true"></span>
       <span>Chromatic Reference Studio</span>
     </div>
-    <nav class="qr-nav" aria-label="Primary views">
-      <a class="qr-nav-pill is-active" href="/" aria-current="page">Depth Tagger</a>
-      <a class="qr-nav-pill" href="/act-depth">Act-Depth Review</a>
+    <nav class="qr-iconnav" aria-label="Studio pages">
+      <a class="qr-nav-icon is-active" href="/" title="Tagger home" aria-label="Tagger home" aria-current="page"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.5"/><rect x="9" y="2" width="5" height="5" rx="0.5"/><rect x="2" y="9" width="5" height="5" rx="0.5"/><rect x="9" y="9" width="5" height="5" rx="0.5"/></svg></a>
+      <a class="qr-nav-icon" href="/?status_filter=review_queue" title="Review queue" aria-label="Review queue"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2"/></svg></a>
+      <a class="qr-nav-icon" href="#canvas" title="Depth &amp; masks" aria-label="Depth and masks"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg></a>
+      <a class="qr-nav-icon" href="/coverage" title="Coverage" aria-label="Coverage"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 8 L8 2.5 A5.5 5.5 0 0 1 13.2 10 Z"/></svg></a>
     </nav>
-    <span id="total-tagged" class="tagged-counter">0 tagged</span>
+    <div class="qr-topbar-end">
+      <span id="studio-telemetry" class="qr-telemetry" title="Tagged plates (locked / in review)">0 (0 lock / 0 rev)</span>
+      <button type="button" class="qr-nav-icon qr-eye is-on" id="btn-eye" title="Privacy blur on (P)" aria-label="Privacy blur on" aria-pressed="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="1.6"/></svg></button>
+    </div>
   </header>
 
   <div class="app">
-    <aside class="panel">
+    <aside class="panel" id="album-drawer">
+      <div class="grip grip-east" data-resize="albums" title="Drag to resize albums"></div>
       <div class="hdr">
-        <div class="title"><span class="dot"></span><span>Bulk Depth &amp; Act Tagger</span></div>
+        <span class="title drawer-label">Albums</span>
+        <button type="button" class="btn" id="min-albums" title="Minimize albums" aria-label="Minimize albums" aria-expanded="true">&lsaquo;</button>
       </div>
-
-      <div>
-        <div class="sec-label"><span>Act Group</span></div>
-        <select id="f-act"></select>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Shoot Album</span></div>
-        <select id="f-shoot"><option value="">All shoots</option></select>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Queue / Review Filter</span></div>
-        <select id="f-status">
-          <option value="untagged" selected>Untagged only</option>
-          <option value="review_queue">Saved for Review Queue</option>
-          <option value="draft">Quick-Saved Drafts</option>
-          <option value="locked">Locked-In (Completed)</option>
-          <option value="all">All plates</option>
-        </select>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Profile / Atlas Filter</span></div>
-        <select id="f-profile">
-          <option value="">All profiles</option>
-          <option value="atlas_only">Atlas-Linked Only</option>
-        </select>
-      </div>
-
-      <label class="row-check"><input type="checkbox" id="f-depth" /> <span>DA3 Depth-ready only</span></label>
-      <label class="row-check"><input type="checkbox" id="f-multi" /> <span>Multi-use candidates only</span></label>
-      <label class="row-check"><input type="checkbox" id="f-hide-bursts" checked /> <span>Hide near-dup bursts (dHash &le; 5)</span></label>
-
-      <div>
-        <div class="sec-label"><span>4-Color Mask Channel</span></div>
-        <div class="chips">
-          <button type="button" class="chip tool-btn is-insertion is-selected" data-channel="insertion">[Q] Insertion/Contact</button>
-          <button type="button" class="chip tool-btn is-shaft" data-channel="shaft">[S] Visible Shaft</button>
-          <button type="button" class="chip tool-btn is-fluid" data-channel="fluid">[W] Fluid Good</button>
-          <button type="button" class="chip tool-btn is-avoid" data-channel="avoid">[E] Off / Avoid</button>
-        </div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Draw Mode</span></div>
-        <div class="chips">
-          <button type="button" class="chip is-selected" data-drawmode="brush">[B] Brush</button>
-          <button type="button" class="chip" data-drawmode="circle">[C] Circle</button>
-          <button type="button" class="btn" id="btn-undo">Undo</button>
-          <button type="button" class="btn" id="btn-clear">Clear</button>
-        </div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Brush Size</span><span id="brush-lbl">18px</span></div>
-        <input type="range" id="sl-brush" min="4" max="72" step="2" value="18" />
-        <div class="sec-label"><span>Circle Size</span><span id="circle-lbl">44px</span></div>
-        <input type="range" id="sl-circle" min="12" max="200" step="4" value="44" />
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Depth Histogram (1–5)</span></div>
-        <div class="stat-grid" id="depth-hist"></div>
-      </div>
-
-      <div class="kbd">
-        <strong>Hotkeys:</strong><br/>
-        1–5: Depth &bull; Q/S/W/E: Mask color<br/>
-        B/C: Brush / Circle &bull; [/]: Size<br/>
-        G: Gold &bull; O: Studio/OK &bull; X: Reject<br/>
-        Ctrl+S: Quick Save &bull; R: Save &amp; Review<br/>
-        Enter: Lock-In &rarr; user_reviewed &bull; P/D: Eye/Depth
-      </div>
-
-      <a class="btn" href="/api/export" target="_blank" rel="noopener">Export Tagged JSON</a>
+      <div class="drawer-body album-scroll" id="album-list"></div>
     </aside>
-
     <main class="stage">
       <div class="stage-bar">
-        <div style="display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;">
-          <div id="plate-meta" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Loading plates...</div>
-          <span id="atlas-pill" class="status-pill" style="display:none;"></span>
-          <span id="triage-pill" class="status-pill" style="display:none;"></span>
-        </div>
-        <div class="chips">
-          <button type="button" class="btn eye-red" id="btn-eye">[P] Privacy Blur: ON</button>
-          <button type="button" class="btn" id="btn-depth-peek">[D] Depth Peek</button>
-          <button type="button" class="btn" id="btn-prev">&larr; Prev</button>
-          <span id="counter" style="padding:5px 4px;">0 / 0</span>
-          <button type="button" class="btn" id="btn-next">Skip &rarr;</button>
+        <details class="bar-group">
+          <summary>Filter</summary>
+          <div class="bar-pop">
+            <div>
+              <div class="sec-label"><span>Act Group</span></div>
+              <select id="f-act"></select>
+            </div>
+            <div>
+              <div class="sec-label"><span>Shoot Album</span></div>
+              <select id="f-shoot"><option value="">All shoots</option></select>
+            </div>
+            <div>
+              <div class="sec-label"><span>Queue / Review Filter</span></div>
+              <select id="f-status">
+                <option value="untagged" selected>Untagged only</option>
+                <option value="review_queue">Saved for Review Queue</option>
+                <option value="draft">Quick-Saved Drafts</option>
+                <option value="locked">Locked-In (Completed)</option>
+                <option value="all">All plates</option>
+              </select>
+            </div>
+            <div>
+              <div class="sec-label"><span>Profile / Atlas Filter</span></div>
+              <select id="f-profile">
+                <option value="">All profiles</option>
+                <option value="atlas_only">Atlas-Linked Only</option>
+              </select>
+            </div>
+            <label class="row-check"><input type="checkbox" id="f-depth" /> <span>DA3 Depth-ready only</span></label>
+            <label class="row-check"><input type="checkbox" id="f-multi" /> <span>Multi-use candidates only</span></label>
+            <label class="row-check"><input type="checkbox" id="f-hide-bursts" checked /> <span>Hide near-dup bursts (dHash &le; 5)</span></label>
+          </div>
+        </details>
+        <details class="bar-group" id="canvas-panel">
+          <summary>Canvas</summary>
+          <div class="bar-pop">
+            <div>
+              <div class="sec-label"><span>Mask channel</span></div>
+              <div class="chips">
+                <button type="button" class="chip tool-btn is-insertion is-selected" data-channel="insertion" title="Insertion / contact (Q)" aria-label="Insertion / contact">Q</button>
+                <button type="button" class="chip tool-btn is-shaft" data-channel="shaft" title="Visible shaft (S)" aria-label="Visible shaft">S</button>
+                <button type="button" class="chip tool-btn is-fluid" data-channel="fluid" title="Fluid good (W)" aria-label="Fluid good">W</button>
+                <button type="button" class="chip tool-btn is-avoid" data-channel="avoid" title="Off / avoid (E)" aria-label="Off / avoid">E</button>
+              </div>
+            </div>
+            <div>
+              <div class="sec-label"><span>Draw</span></div>
+              <div class="chips">
+                <button type="button" class="chip is-selected" data-drawmode="brush" title="Brush (B)" aria-label="Brush">B</button>
+                <button type="button" class="chip" data-drawmode="circle" title="Circle (C)" aria-label="Circle">C</button>
+                <button type="button" class="btn" id="btn-undo" title="Undo" aria-label="Undo">Undo</button>
+                <button type="button" class="btn" id="btn-clear" title="Clear mask" aria-label="Clear mask">Clear</button>
+              </div>
+            </div>
+            <div>
+              <div class="sec-label"><span>Brush Size</span><span id="brush-lbl">18px</span></div>
+              <input type="range" id="sl-brush" min="4" max="72" step="2" value="18" />
+              <div class="sec-label"><span>Circle Size</span><span id="circle-lbl">44px</span></div>
+              <input type="range" id="sl-circle" min="12" max="200" step="4" value="44" />
+            </div>
+            <button type="button" class="btn" id="btn-keys" title="Show hotkeys" aria-expanded="false" aria-controls="key-help">Keys</button>
+            <div class="kbd" id="key-help" hidden>
+              1–5 depth · Q/S/W/E mask · B/C brush or circle · [ ] size<br/>
+              G gold · O studio · X reject · Ctrl+S quick save · R save and review<br/>
+              Enter lock-in · Human Act + cast/fluid in right rail · P privacy · D depth peek
+            </div>
+          </div>
+        </details>
+        <details class="bar-group">
+          <summary title="How many plates are already tagged at each depth">Depth mix</summary>
+          <div class="bar-pop">
+            <div class="sec-label"><span>Tagged plates by depth, whole library</span></div>
+            <div class="stat-grid" id="depth-hist"></div>
+          </div>
+        </details>
+        <div class="chips" style="margin-left:auto;">
+          <button type="button" class="btn" id="btn-depth-peek" title="Depth peek (D)" aria-label="Depth peek">Depth</button>
+          <button type="button" class="btn" id="btn-prev" title="Previous" aria-label="Previous">&larr;</button>
+          <span id="counter" class="qr-telemetry" style="padding:5px 4px;">0 / 0</span>
+          <button type="button" class="btn" id="btn-next" title="Skip" aria-label="Skip">&rarr;</button>
         </div>
       </div>
       <div class="stage-canvas-area">
         <canvas id="tag-canvas" class="is-blurred" width="640" height="640"></canvas>
         <img id="depth-img" class="depth-peek is-blurred" alt="DA3 Depth Map" />
       </div>
+      <div class="plate-dock">
+        <div class="plate-line">
+          <span id="plate-meta">Loading plates...</span>
+          <span id="atlas-pill" class="status-pill" style="display:none;"></span>
+          <span id="triage-pill" class="status-pill" style="display:none;"></span>
+        </div>
+        <div id="thumb-strip" class="thumb-strip"></div>
+      </div>
     </main>
 
-    <aside class="panel right">
+    <aside class="panel right" id="tag-drawer">
+      <div class="grip grip-west" data-resize="tags" title="Drag to resize tags"></div>
       <div class="hdr">
-        <div class="title"><span>Insertion &amp; Quality Tags</span></div>
+        <button type="button" class="btn" id="min-tags" title="Minimize tags" aria-label="Minimize tags" aria-expanded="true">&rsaquo;</button>
+        <div class="title drawer-label"><span>Tags</span></div>
         <span id="plate-status-pill" class="status-pill">untagged</span>
       </div>
-
-      <div>
-        <div class="sec-label"><span>Depth Level (Keys 1–5)</span><span id="save-status">Ready</span></div>
-        <div class="chips" style="flex-direction:column;">
-          __DEPTH_BUTTONS__
+      <div class="rail-icons">
+        <button type="button" data-open="human" title="Act" aria-label="Act"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="5" r="2.2"/><path d="M3.5 13.5c.6-2.2 2.3-3.3 4.5-3.3s3.9 1.1 4.5 3.3"/></svg></button>
+        <button type="button" data-open="depth" title="Depth" aria-label="Depth"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 11 L8 14 L14 11 M2 8 L8 11 L14 8 M2 5 L8 8 L14 5"/></svg></button>
+        <button type="button" data-open="multi" title="Multi-use" aria-label="Multi-use"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="0.5"/><rect x="9" y="2" width="5" height="5" rx="0.5"/><rect x="2" y="9" width="5" height="5" rx="0.5"/><rect x="9" y="9" width="5" height="5" rx="0.5"/></svg></button>
+        <button type="button" data-open="angle" title="Angle" aria-label="Angle"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><circle cx="8" cy="8" r="2"/></svg></button>
+        <button type="button" data-open="tier" title="Tier" aria-label="Tier"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6L8 10.7 4.8 12.4l.6-3.6L2.8 6.3l3.6-.5z"/></svg></button>
+      </div>
+      <div class="drawer-body">
+      <span id="save-status" class="sec-label"><span>Ready</span></span>
+      <details class="fold" open data-fold="human">
+        <summary>Human Act</summary>
+        <div class="fold-body">
+          <div class="human-tip" id="human-tip">Pick a Training Act. Hover a chip for guidance.</div>
+          <div class="sec-label"><span>Training Act</span></div>
+          <div class="chips">__HUMAN_ACT_BUTTONS__</div>
+          <div class="sec-label"><span>Fluid presence</span></div>
+          <div class="chips">__FLUID_BUTTONS__</div>
+          <div class="sec-label"><span>Insertion site</span></div>
+          <div class="chips">__INSERTION_SITE_BUTTONS__</div>
+          <div class="sec-label"><span>Cast scale</span></div>
+          <div class="chips">__CAST_BUTTONS__</div>
+          <div class="sec-label"><span>Fluid sources</span></div>
+          <div class="chips">__FLUID_SOURCE_BUTTONS__</div>
+          <div class="sec-label"><span>Fluid amount</span></div>
+          <div class="chips">__FLUID_AMOUNT_BUTTONS__</div>
+          <div class="sec-label"><span>Disposition</span></div>
+          <div class="chips">__DISPOSITION_BUTTONS__</div>
         </div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Act Site (Single vs Multi)</span></div>
-        <div class="chips">__SITE_BUTTONS__</div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Camera Angle</span></div>
-        <div class="chips">__ANGLE_BUTTONS__</div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Quality Tier (G Gold / O Studio OK / X Reject)</span></div>
-        <div class="chips">__QUAL_BUTTONS__</div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Also Usable For (Multi-Use Upside)</span></div>
-        <div class="chips">__SEC_ACT_BUTTONS__</div>
-      </div>
-
-      <div>
-        <div class="sec-label"><span>Notes (What works / what is off)</span></div>
-        <textarea id="t-notes" rows="3" placeholder="e.g., visible shaft length clear, labia contact accurate..."></textarea>
-      </div>
+      </details>
+      <details class="fold" open data-fold="act">
+        <summary>Site</summary>
+        <div class="fold-body"><div class="chips">__SITE_BUTTONS__</div></div>
+      </details>
+      <details class="fold" open data-fold="depth">
+        <summary>Depth</summary>
+        <div class="fold-body"><div class="chips">__DEPTH_BUTTONS__</div></div>
+      </details>
+      <details class="fold" open data-fold="multi">
+        <summary>Multi-use</summary>
+        <div class="fold-body"><div class="chips">__SEC_ACT_BUTTONS__</div></div>
+      </details>
+      <details class="fold" open data-fold="angle">
+        <summary>Angle</summary>
+        <div class="fold-body"><div class="chips">__ANGLE_BUTTONS__</div></div>
+      </details>
+      <details class="fold" open data-fold="tier">
+        <summary>Tier</summary>
+        <div class="fold-body"><div class="chips">__QUAL_BUTTONS__</div></div>
+      </details>
+      <details class="fold" open>
+        <summary>Notes</summary>
+        <div class="fold-body">
+          <textarea id="t-notes" rows="3" placeholder="e.g., visible shaft length clear, labia contact accurate..."></textarea>
+        </div>
+      </details>
 
       <div class="save-stack">
         <button type="button" class="btn" id="btn-quick-save">[Ctrl+S] Quick Save</button>
         <button type="button" class="btn btn-review" id="btn-save-review">[R] Save &amp; Review</button>
         <button type="button" class="btn btn-lock" id="btn-lock-in">[Enter] Lock-In &amp; Move to User Reviewed</button>
         <button type="button" class="btn" id="btn-promote-anchor" style="grid-column:1 / -1;justify-content:center;">Promote Pool &rarr; Anchor Plate</button>
+        <a class="btn" href="/api/export" target="_blank" rel="noopener" style="grid-column:1 / -1;justify-content:center;">Export Tagged JSON</a>
+      </div>
       </div>
     </aside>
   </div>
@@ -531,6 +656,134 @@ const DEFAULT_SITE_BY_ACT = {
   hands_and_feet: "non_penetrative",
   fluid_result: "non_penetrative"
 };
+const DEPTH_ACTS = new Set(["oral", "one_site_penetration", "multi_insertion"]);
+const HUMAN_TIPS = {
+  human_act: "The Human Act for this plate. When locked, it is the Training Act.",
+  body_only: "Likeness or a nude pose, no act.",
+  solo: "Her own hand on her own body.",
+  oral: "Mouth on a penis, vulva, or anus.",
+  hands_and_feet: "A hand or foot doing the stimulation.",
+  one_site_penetration: "One insertion; vaginal or anal.",
+  multi_insertion: "Two or three insertions visible at once.",
+  fluid_result: "The fluid outcome is the subject of the frame.",
+  fluid_presence: "Fluid Presence sits beside the act. Empty is not none.",
+  none: "No fluid in the frame. Explicit answer, not an empty pill.",
+  visible: "Fluid is in the frame; the act is still the route.",
+  subject: "The fluid is why the frame exists. Only with fluid_result.",
+  insertion_site: "Vaginal or anal, only for one_site_penetration.",
+  cast_scale: "How many people are in the act (not insertion count).",
+  couple: "Two people.",
+  small: "Three or four people.",
+  gang: "Five to nine people.",
+  crowd: "Ten or more.",
+  fluid_sources: "Source count. Set with an amount when fluid is visible or subject.",
+  single: "One source.",
+  multi: "More than one source.",
+  extreme: "A crowd of sources.",
+  fluid_amount: "Normal or excess volume.",
+  normal: "Ordinary fluid baseline for that source count.",
+  excess: "More than that baseline.",
+  disposition: "Reject/Archive drop act+fluid on this card; file stays put.",
+  reject: "Do not train or promote this plate.",
+  archive: "Remove from the active review queue."
+};
+function humanDraft() {
+  return {
+    corrected_act_group: state.tag.human_act || "",
+    fluid_presence: state.tag.fluid_presence || "",
+    insertion_site: state.tag.insertion_site || "",
+    cast_scale: state.tag.cast_scale || "",
+    fluid_sources: state.tag.fluid_sources || "",
+    fluid_amount: state.tag.fluid_amount || "",
+    disposition: state.tag.disposition || ""
+  };
+}
+function alignHumanTag() {
+  const d = humanDraft();
+  if (d.disposition) {
+    state.tag.human_act = "";
+    state.tag.insertion_site = "";
+    state.tag.cast_scale = "";
+    state.tag.fluid_presence = "";
+    state.tag.fluid_sources = "";
+    state.tag.fluid_amount = "";
+    return;
+  }
+  if (!d.corrected_act_group) {
+    state.tag.insertion_site = "";
+    state.tag.cast_scale = "";
+    state.tag.fluid_presence = "";
+    state.tag.fluid_sources = "";
+    state.tag.fluid_amount = "";
+    return;
+  }
+  if (d.corrected_act_group !== "one_site_penetration") state.tag.insertion_site = "";
+  const keepsDepth = d.corrected_act_group === "oral"
+    || d.corrected_act_group === "one_site_penetration"
+    || d.corrected_act_group === "multi_insertion";
+  if (!keepsDepth) {
+    state.tag.depth_level = null;
+    state.tag.act_site = DEFAULT_SITE_BY_ACT[d.corrected_act_group] || "non_penetrative";
+  } else if (!state.tag.act_site) {
+    state.tag.act_site = DEFAULT_SITE_BY_ACT[d.corrected_act_group] || "";
+  }
+  if (d.corrected_act_group === "fluid_result") {
+    if (d.fluid_presence !== "subject") state.tag.fluid_presence = "subject";
+  } else if (d.fluid_presence === "subject") {
+    state.tag.fluid_presence = "";
+  }
+  if (state.tag.fluid_presence !== "visible" && state.tag.fluid_presence !== "subject") {
+    state.tag.fluid_sources = "";
+    state.tag.fluid_amount = "";
+  }
+}
+function pillBlocked(field, value) {
+  const draft = humanDraft();
+  if (draft.disposition) return field !== "disposition";
+  const act = draft.corrected_act_group || "";
+  const fluid = draft.fluid_presence || "";
+  if (!act && field !== "human_act" && field !== "disposition") return true;
+  if (field === "human_act") {
+    if (value === "fluid_result" && fluid && fluid !== "subject") return true;
+    if (value !== "fluid_result" && fluid === "subject") return true;
+    return false;
+  }
+  if (field === "insertion_site") return act !== "one_site_penetration";
+  if (field === "cast_scale") return false;
+  if (field === "fluid_presence") {
+    if (value === "subject") return act !== "fluid_result";
+    if (value === "none" || value === "visible") return act === "fluid_result";
+    return false;
+  }
+  if (field === "fluid_sources" || field === "fluid_amount") {
+    return fluid !== "visible" && fluid !== "subject";
+  }
+  return false;
+}
+function pairingGap() {
+  const d = humanDraft();
+  if (d.disposition || !d.corrected_act_group) return "";
+  if (d.corrected_act_group === "fluid_result" && d.fluid_presence !== "subject") {
+    return "fluid_result needs subject";
+  }
+  if (!d.fluid_sources !== !d.fluid_amount) return "Fluid volume needs a source and an amount";
+  return "";
+}
+function setHumanTip(text, warn) {
+  const tip = document.getElementById("human-tip");
+  if (!tip) return;
+  tip.textContent = text || "Pick a Training Act. Hover a chip for guidance.";
+  tip.classList.toggle("is-warn", Boolean(warn));
+}
+function toggleChipValue(cur, next) {
+  return cur === next ? "" : next;
+}
+function clampSpan(raw, lo, hi, fallback) {
+  if (raw == null || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, n));
+}
 
 const state = {
   plates: [],
@@ -546,7 +799,31 @@ const state = {
   drawing: false,
   dragMoved: false,
   bgImg: null,
-  tag: { depth_level: null, act_site: "", camera_angle: "", quality_tier: "", secondary_acts: [], notes: "", review_status: "" }
+  tag: {
+    depth_level: null,
+    act_site: "",
+    camera_angle: "",
+    quality_tier: "",
+    secondary_acts: [],
+    notes: "",
+    review_status: "",
+    human_act: "",
+    fluid_presence: "",
+    insertion_site: "",
+    cast_scale: "",
+    fluid_sources: "",
+    fluid_amount: "",
+    disposition: ""
+  },
+  shoots: [],
+  linkedMiss: "",
+  saving: false,
+  layout: {
+    albums: clampSpan(localStorage.getItem("crs.albums"), 180, 480, 240),
+    tags: clampSpan(localStorage.getItem("crs.tags"), 240, 560, 300),
+    albumsOpen: localStorage.getItem("crs.albumsOpen") !== "0",
+    tagsOpen: localStorage.getItem("crs.tagsOpen") !== "0"
+  }
 };
 
 const canvas = document.getElementById("tag-canvas");
@@ -619,22 +896,126 @@ function redraw() {
   for (const st of all) drawStrokeOnCtx(ctx, w, h, st, false);
 }
 
+function boundHumanAct(cur) {
+  if (!cur) return "";
+  if (typeof cur.stored_act === "string") return cur.stored_act;
+  if (typeof cur.human_act === "string") return cur.human_act;
+  if (typeof cur.training_act === "string" && cur.training_act) return cur.training_act;
+  if (cur.review_status) return "";
+  return String(cur.act_group || "");
+}
+function legalDepths(site) {
+  if (!site) return [];
+  if (site === "non_penetrative") return [1];
+  if (site === "oral_single") return [1, 2, 3];
+  return [1, 2, 3, 4, 5];
+}
+function blockedSecondary(site, primary) {
+  const blocked = new Set();
+  if (primary) blocked.add(primary);
+  if (!site || site === "non_penetrative" || site === "oral_single") {
+    blocked.add("one_site_penetration");
+    blocked.add("multi_insertion");
+  } else if (site === "vaginal_single" || site === "anal_single") {
+    blocked.add("multi_insertion");
+  } else if (site === "multi_site") {
+    blocked.add("one_site_penetration");
+  }
+  return blocked;
+}
+function channelLegal(channel) {
+  const site = state.tag.act_site;
+  if (site === "non_penetrative" && (channel === "insertion" || channel === "shaft")) return false;
+  if (state.tag.depth_level === 1 && channel === "shaft") return false;
+  return true;
+}
+function markChip(el, selected, legal) {
+  el.classList.toggle("is-selected", selected);
+  el.classList.toggle("is-dim", !legal && !selected);
+  el.setAttribute("aria-disabled", (!legal && !selected) ? "true" : "false");
+}
+function pruneTag() {
+  const depths = legalDepths(state.tag.act_site);
+  if (state.tag.depth_level && !depths.includes(state.tag.depth_level)) state.tag.depth_level = null;
+  const blocked = blockedSecondary(state.tag.act_site, state.tag.human_act);
+  state.tag.secondary_acts = (state.tag.secondary_acts || []).filter((act) => !blocked.has(act));
+  const tier = state.tag.quality_tier;
+  const openTier = tier === "reject_bad" || tier === "occluded_skip";
+  if (tier && !openTier && !state.tag.depth_level) state.tag.quality_tier = "";
+  if (!channelLegal(state.channel)) setChannel("avoid");
+}
 function syncTagButtons() {
-  document.querySelectorAll("[data-depth]").forEach((el) =>
-    el.classList.toggle("is-selected", Number(el.dataset.depth) === state.tag.depth_level)
-  );
+  const site = state.tag.act_site;
+  const depths = new Set(legalDepths(site));
+  const depthReady = Boolean(state.tag.depth_level);
+  const blocked = blockedSecondary(site, state.tag.human_act);
+  document.querySelectorAll("[data-depth]").forEach((el) => {
+    const n = Number(el.dataset.depth);
+    markChip(el, n === state.tag.depth_level, depths.has(n));
+  });
   document.querySelectorAll("[data-site]").forEach((el) =>
-    el.classList.toggle("is-selected", el.dataset.site === state.tag.act_site)
+    el.classList.toggle("is-selected", el.dataset.site === site)
   );
-  document.querySelectorAll("[data-angle]").forEach((el) =>
-    el.classList.toggle("is-selected", el.dataset.angle === state.tag.camera_angle)
-  );
-  document.querySelectorAll("[data-quality]").forEach((el) =>
-    el.classList.toggle("is-selected", el.dataset.quality === state.tag.quality_tier)
-  );
-  document.querySelectorAll("[data-sec-act]").forEach((el) =>
-    el.classList.toggle("is-selected", (state.tag.secondary_acts || []).includes(el.dataset.secAct))
-  );
+  document.querySelectorAll("[data-angle]").forEach((el) => {
+    markChip(el, el.dataset.angle === state.tag.camera_angle, depthReady);
+  });
+  document.querySelectorAll("[data-quality]").forEach((el) => {
+    const tier = el.dataset.quality;
+    const openTier = tier === "reject_bad" || tier === "occluded_skip";
+    markChip(el, tier === state.tag.quality_tier, openTier || depthReady);
+  });
+  document.querySelectorAll("[data-sec-act]").forEach((el) => {
+    const act = el.dataset.secAct;
+    const selected = (state.tag.secondary_acts || []).includes(act);
+    markChip(el, selected, depthReady && !blocked.has(act));
+  });
+  document.querySelectorAll("[data-human-act]").forEach((el) => {
+    const val = el.dataset.humanAct;
+    const blocked = pillBlocked("human_act", val);
+    markChip(el, val === state.tag.human_act, !blocked);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.human_act;
+  });
+  document.querySelectorAll("[data-fluid]").forEach((el) => {
+    const val = el.dataset.fluid;
+    const blocked = pillBlocked("fluid_presence", val);
+    markChip(el, val === state.tag.fluid_presence, !blocked);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.fluid_presence;
+  });
+  document.querySelectorAll("[data-insertion-site]").forEach((el) => {
+    const val = el.dataset.insertionSite;
+    const blocked = pillBlocked("insertion_site", val);
+    markChip(el, val === state.tag.insertion_site, !blocked);
+    el.title = HUMAN_TIPS.insertion_site;
+  });
+  document.querySelectorAll("[data-cast]").forEach((el) => {
+    const val = el.dataset.cast;
+    const blocked = pillBlocked("cast_scale", val);
+    markChip(el, val === state.tag.cast_scale, !blocked);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.cast_scale;
+  });
+  document.querySelectorAll("[data-fluid-sources]").forEach((el) => {
+    const val = el.dataset.fluidSources;
+    const blocked = pillBlocked("fluid_sources", val);
+    markChip(el, val === state.tag.fluid_sources, !blocked);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.fluid_sources;
+  });
+  document.querySelectorAll("[data-fluid-amount]").forEach((el) => {
+    const val = el.dataset.fluidAmount;
+    const blocked = pillBlocked("fluid_amount", val);
+    markChip(el, val === state.tag.fluid_amount, !blocked);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.fluid_amount;
+  });
+  document.querySelectorAll("[data-disposition]").forEach((el) => {
+    const val = el.dataset.disposition || "";
+    markChip(el, val === (state.tag.disposition || ""), true);
+    el.title = HUMAN_TIPS[val] || HUMAN_TIPS.disposition;
+  });
+  const gap = pairingGap();
+  setHumanTip(gap || HUMAN_TIPS.human_act, Boolean(gap));
+  document.querySelectorAll("[data-channel]").forEach((el) => {
+    const selected = el.dataset.channel === state.channel;
+    markChip(el, selected, channelLegal(el.dataset.channel));
+  });
   notesEl.value = state.tag.notes || "";
   const st = state.tag.review_status || "untagged";
   statusPillEl.textContent = st;
@@ -646,7 +1027,7 @@ function updateStatsUI(stats) {
   if (!stats) return;
   const lockedN = stats.by_status?.locked ?? 0;
   const revN = stats.by_status?.review_queue ?? 0;
-  document.getElementById("total-tagged").textContent = `${stats.total_tagged} (${lockedN} lock / ${revN} rev)`;
+  document.getElementById("studio-telemetry").textContent = `${stats.total_tagged} (${lockedN} lock / ${revN} rev)`;
   const hist = document.getElementById("depth-hist");
   hist.innerHTML = "";
   for (let d = 1; d <= 5; d += 1) {
@@ -657,16 +1038,51 @@ function updateStatsUI(stats) {
   }
 }
 
+function blankTag() {
+  return {
+    depth_level: null,
+    act_site: "",
+    camera_angle: "",
+    quality_tier: "",
+    secondary_acts: [],
+    notes: "",
+    review_status: "",
+    human_act: "",
+    fluid_presence: "",
+    insertion_site: "",
+    cast_scale: "",
+    fluid_sources: "",
+    fluid_amount: "",
+    disposition: ""
+  };
+}
+function showPlateMiss() {
+  metaEl.textContent = "Plate is not in this list";
+  counterEl.textContent = state.plates.length ? `— / ${state.plates.length}` : "0 / 0";
+  statusEl.textContent = "Plate is not in this list";
+  state.bgImg = null;
+  state.strokes = [];
+  state.tag = blankTag();
+  syncTagButtons();
+  redraw();
+  paintThumbs();
+}
 function loadCurrentPlate() {
+  if (state.linkedMiss && state.idx == null) {
+    showPlateMiss();
+    return;
+  }
+  state.linkedMiss = "";
   const cur = state.plates[state.idx];
   if (!cur) {
     metaEl.textContent = "No matching plates in current filter";
     counterEl.textContent = "0 / 0";
     state.bgImg = null;
     state.strokes = [];
-    state.tag = { depth_level: null, act_site: "", camera_angle: "", quality_tier: "", secondary_acts: [], notes: "", review_status: "" };
+    state.tag = blankTag();
     syncTagButtons();
     redraw();
+    paintThumbs();
     return;
   }
   counterEl.textContent = `${state.idx + 1} / ${state.plates.length}`;
@@ -703,19 +1119,28 @@ function loadCurrentPlate() {
   }
   state.tag = {
     depth_level: cur.depth_level ?? null,
-    act_site: cur.act_site || DEFAULT_SITE_BY_ACT[cur.act_group] || "",
+    act_site: cur.act_site || DEFAULT_SITE_BY_ACT[boundHumanAct(cur)] || "",
     camera_angle: cur.camera_angle || "",
     quality_tier: cur.quality_tier || "",
     secondary_acts: secActs,
     notes: cur.notes || "",
-    review_status: cur.review_status || ""
+    review_status: cur.review_status || "",
+    human_act: boundHumanAct(cur),
+    fluid_presence: cur.fluid_presence || "",
+    insertion_site: cur.insertion_site || "",
+    cast_scale: cur.cast_scale || "",
+    fluid_sources: cur.fluid_sources || "",
+    fluid_amount: cur.fluid_amount || "",
+    disposition: cur.disposition || ""
   };
   try {
     state.strokes = cur.annotations_json ? JSON.parse(cur.annotations_json) : [];
   } catch {
     state.strokes = [];
   }
+  pruneTag();
   syncTagButtons();
+  paintThumbs();
 
   const img = new Image();
   img.onload = () => {
@@ -764,10 +1189,109 @@ async function fetchFilters() {
     opt.textContent = `${pf.profile}${pf.atlas_linked ? " [Atlas]" : ""} (${pf.count})`;
     prSel.appendChild(opt);
   }
+  state.shoots = data.shoots || [];
   updateStatsUI(data.stats);
 }
 
-async function fetchPlates() {
+function selectAlbum(key) {
+  document.getElementById("f-shoot").value = key;
+  paintAlbums();
+  fetchPlates();
+}
+
+function paintAlbums() {
+  const list = document.getElementById("album-list");
+  const current = document.getElementById("f-shoot").value;
+  list.replaceChildren();
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "album-row album-all" + (current === "" ? " is-on" : "");
+  all.textContent = "All albums";
+  all.addEventListener("click", () => selectAlbum(""));
+  list.appendChild(all);
+  for (const sk of state.shoots) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "album-row" + (sk.shoot_key === current ? " is-on" : "");
+    btn.title = sk.profile ? `${sk.profile} · ${sk.shoot_key}` : sk.shoot_key;
+    if (sk.cover_url) {
+      const img = document.createElement("img");
+      img.className = "album-phone";
+      img.alt = "";
+      img.loading = "lazy";
+      img.src = sk.cover_url;
+      btn.appendChild(img);
+    } else {
+      btn.classList.add("album-nocover");
+    }
+    const name = document.createElement("span");
+    name.className = "album-name";
+    name.textContent = sk.profile || sk.shoot_key;
+    const tagged = Number(sk.tagged_count || 0);
+    const locked = Number(sk.locked_count || 0);
+    const count = document.createElement("span");
+    count.className = "album-n";
+    count.textContent = tagged || locked
+      ? `${sk.count} · ${tagged} tag · ${locked} lock`
+      : String(sk.count);
+    btn.append(name, count);
+    if (sk.count > 0 && locked >= sk.count) {
+      const done = document.createElement("i");
+      done.className = "album-done";
+      done.textContent = "✓";
+      btn.appendChild(done);
+    }
+    btn.addEventListener("click", () => selectAlbum(sk.shoot_key));
+    list.appendChild(btn);
+  }
+}
+
+function paintThumbs() {
+  const strip = document.getElementById("thumb-strip");
+  strip.replaceChildren();
+  state.plates.forEach((plate, index) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "thumb" + (index === state.idx ? " is-on" : "");
+    btn.title = plate.visual_act || plate.id || "";
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = plate.plate_url || "";
+    btn.appendChild(img);
+    if (plate.review_status === "locked" || plate.review_status === "review_queue") {
+      const done = document.createElement("i");
+      done.className = "thumb-done";
+      done.textContent = plate.review_status === "locked" ? "✓" : "•";
+      btn.appendChild(done);
+    }
+    btn.addEventListener("click", () => {
+      state.idx = index;
+      loadCurrentPlate();
+    });
+    strip.appendChild(btn);
+  });
+  const current = strip.querySelector(".is-on");
+  if (current) current.scrollIntoView({ inline: "center", block: "nearest" });
+}
+
+function applyDrawers() {
+  const app = document.querySelector(".app");
+  const box = state.layout;
+  app.style.setProperty("--albums", (box.albumsOpen ? box.albums : 96) + "px");
+  app.style.setProperty("--tags", (box.tagsOpen ? box.tags : 48) + "px");
+  app.classList.toggle("left-shut", !box.albumsOpen);
+  app.classList.toggle("right-shut", !box.tagsOpen);
+  document.getElementById("min-albums").setAttribute("aria-expanded", box.albumsOpen ? "true" : "false");
+  document.getElementById("min-tags").setAttribute("aria-expanded", box.tagsOpen ? "true" : "false");
+  localStorage.setItem("crs.albums", String(box.albums));
+  localStorage.setItem("crs.tags", String(box.tags));
+  localStorage.setItem("crs.albumsOpen", box.albumsOpen ? "1" : "0");
+  localStorage.setItem("crs.tagsOpen", box.tagsOpen ? "1" : "0");
+}
+
+async function fetchPlates(opts = {}) {
+  const preferPlate = String(opts.preferPlate || "").trim();
   const act = document.getElementById("f-act").value;
   const shoot = document.getElementById("f-shoot").value;
   const profile = document.getElementById("f-profile").value;
@@ -788,8 +1312,54 @@ async function fetchPlates() {
   const res = await fetch(`/api/plates?${qs}`);
   const data = await res.json();
   state.plates = data.plates || [];
+  state.linkedMiss = "";
   state.idx = 0;
+  if (preferPlate) {
+    const hit = state.plates.findIndex((p) => p.id === preferPlate || p.plate_file === preferPlate);
+    if (hit >= 0) state.idx = hit;
+    else {
+      state.idx = null;
+      state.linkedMiss = preferPlate;
+    }
+  }
   loadCurrentPlate();
+}
+
+function applyBootQuery() {
+  const q = new URLSearchParams(window.location.search);
+  const shoot = (q.get("shoot") || q.get("shoot_key") || "").trim();
+  const plate = (q.get("plate") || q.get("plate_id") || "").trim();
+  const status = (q.get("status_filter") || "").trim();
+  const act = (q.get("act_group") || q.get("act") || "").trim();
+  if (shoot) {
+    const shSel = document.getElementById("f-shoot");
+    if (![...shSel.options].some((o) => o.value === shoot)) {
+      const opt = document.createElement("option");
+      opt.value = shoot;
+      opt.textContent = shoot;
+      shSel.appendChild(opt);
+    }
+    shSel.value = shoot;
+  }
+  if (status) {
+    const st = document.getElementById("f-status");
+    if ([...st.options].some((o) => o.value === status)) st.value = status;
+  }
+  if (act) {
+    const actSel = document.getElementById("f-act");
+    if ([...actSel.options].some((o) => o.value === act)) actSel.value = act;
+  }
+  return { preferPlate: plate };
+}
+
+function openCanvasFromLocation() {
+  const params = new URLSearchParams(window.location.search);
+  const panel = (params.get("panel") || "").trim();
+  const hash = (window.location.hash || "").replace(/^#/, "");
+  if (panel === "canvas" || hash === "canvas") {
+    const fold = document.getElementById("canvas-panel");
+    if (fold) fold.open = true;
+  }
 }
 
 function renderChannelMaskUrl(ch) {
@@ -805,16 +1375,40 @@ function renderChannelMaskUrl(ch) {
   return lc.toDataURL("image/png");
 }
 
+function dropIllegalStrokes() {
+  state.strokes = (state.strokes || []).filter((st) => st && channelLegal(st.channel));
+  if (state.draft && !channelLegal(state.draft.channel)) state.draft = null;
+}
+
 async function saveCurrentTag(reviewStatus = "draft", advance = false) {
+  if (state.saving) return;
   const cur = state.plates[state.idx];
   if (!cur) return;
+  state.saving = true;
+  try {
+  alignHumanTag();
+  pruneTag();
+  dropIllegalStrokes();
+  const gap = pairingGap();
+  if (gap && reviewStatus !== "draft") {
+    setHumanTip(gap, true);
+    statusEl.textContent = gap;
+    return;
+  }
   statusEl.textContent = reviewStatus === "locked" ? "Locking in..." : "Saving...";
   const payload = {
     plate_id: cur.id,
     source_table: cur.source_table,
     sha256: cur.sha256,
     plate_file: cur.plate_file,
-    act_group: cur.act_group,
+    act_group: state.tag.human_act,
+    human_act: state.tag.human_act,
+    fluid_presence: state.tag.fluid_presence || "",
+    insertion_site: state.tag.insertion_site || "",
+    cast_scale: state.tag.cast_scale || "",
+    fluid_sources: state.tag.fluid_sources || "",
+    fluid_amount: state.tag.fluid_amount || "",
+    disposition: state.tag.disposition || "",
     act_site: state.tag.act_site,
     depth_level: state.tag.depth_level,
     camera_angle: state.tag.camera_angle,
@@ -846,6 +1440,20 @@ async function saveCurrentTag(reviewStatus = "draft", advance = false) {
   cur.review_status = reviewStatus;
   cur.confirmed_secondary_acts_json = JSON.stringify(state.tag.secondary_acts || []);
   cur.annotations_json = JSON.stringify(state.strokes);
+  cur.stored_act = state.tag.human_act;
+  cur.human_act = state.tag.human_act;
+  const lockedTraining = reviewStatus === "locked"
+    && !state.tag.disposition
+    && state.tag.quality_tier !== "reject_bad"
+    && state.tag.human_act;
+  cur.training_act = lockedTraining ? state.tag.human_act : null;
+  cur.fluid_presence = state.tag.fluid_presence;
+  cur.insertion_site = state.tag.insertion_site;
+  cur.cast_scale = state.tag.cast_scale;
+  cur.fluid_sources = state.tag.fluid_sources;
+  cur.fluid_amount = state.tag.fluid_amount;
+  cur.disposition = state.tag.disposition;
+  if (state.tag.human_act) cur.act_group = state.tag.human_act;
   state.tag.review_status = reviewStatus;
   syncTagButtons();
   updateStatsUI(data.stats);
@@ -860,6 +1468,9 @@ async function saveCurrentTag(reviewStatus = "draft", advance = false) {
       state.idx += 1;
     }
     loadCurrentPlate();
+  }
+  } finally {
+    state.saving = false;
   }
 }
 
@@ -938,25 +1549,66 @@ function setCircleSize(px) {
 brushSlider.addEventListener("input", () => setBrushSize(Number(brushSlider.value)));
 circleSlider.addEventListener("input", () => setCircleSize(Number(circleSlider.value)));
 
-document.querySelectorAll("[data-channel]").forEach((el) => el.addEventListener("click", () => setChannel(el.dataset.channel)));
+document.querySelectorAll("[data-channel]").forEach((el) => el.addEventListener("click", () => {
+  if (el.classList.contains("is-dim")) return;
+  setChannel(el.dataset.channel);
+}));
 document.querySelectorAll("[data-drawmode]").forEach((el) => el.addEventListener("click", () => setDrawMode(el.dataset.drawmode)));
 document.querySelectorAll("[data-depth]").forEach((el) => el.addEventListener("click", () => {
+  if (el.classList.contains("is-dim")) return;
   state.tag.depth_level = Number(el.dataset.depth);
+  pruneTag();
   syncTagButtons();
 }));
+function bindHumanChip(selector, field, readVal, writeVal) {
+  document.querySelectorAll(selector).forEach((el) => {
+    el.addEventListener("mouseenter", () => {
+      const tipKey = readVal(el) || field;
+      setHumanTip(HUMAN_TIPS[tipKey] || HUMAN_TIPS[field] || HUMAN_TIPS.human_act, false);
+    });
+    el.addEventListener("click", () => {
+      const next = readVal(el);
+      if (pillBlocked(field === "human_act" ? "human_act" : field, next)) return;
+      writeVal(toggleChipValue(
+        field === "human_act" ? state.tag.human_act
+          : field === "fluid_presence" ? state.tag.fluid_presence
+          : field === "insertion_site" ? state.tag.insertion_site
+          : field === "cast_scale" ? state.tag.cast_scale
+          : field === "fluid_sources" ? state.tag.fluid_sources
+          : field === "fluid_amount" ? state.tag.fluid_amount
+          : state.tag.disposition,
+        next
+      ));
+      alignHumanTag();
+      pruneTag();
+      syncTagButtons();
+    });
+  });
+}
+bindHumanChip("[data-human-act]", "human_act", (el) => el.dataset.humanAct, (v) => { state.tag.human_act = v; });
+bindHumanChip("[data-fluid]", "fluid_presence", (el) => el.dataset.fluid, (v) => { state.tag.fluid_presence = v; });
+bindHumanChip("[data-insertion-site]", "insertion_site", (el) => el.dataset.insertionSite, (v) => { state.tag.insertion_site = v; });
+bindHumanChip("[data-cast]", "cast_scale", (el) => el.dataset.cast, (v) => { state.tag.cast_scale = v; });
+bindHumanChip("[data-fluid-sources]", "fluid_sources", (el) => el.dataset.fluidSources, (v) => { state.tag.fluid_sources = v; });
+bindHumanChip("[data-fluid-amount]", "fluid_amount", (el) => el.dataset.fluidAmount, (v) => { state.tag.fluid_amount = v; });
+bindHumanChip("[data-disposition]", "disposition", (el) => el.dataset.disposition || "", (v) => { state.tag.disposition = v; });
 document.querySelectorAll("[data-site]").forEach((el) => el.addEventListener("click", () => {
   state.tag.act_site = el.dataset.site;
+  pruneTag();
   syncTagButtons();
 }));
 document.querySelectorAll("[data-angle]").forEach((el) => el.addEventListener("click", () => {
+  if (el.classList.contains("is-dim")) return;
   state.tag.camera_angle = el.dataset.angle;
   syncTagButtons();
 }));
 document.querySelectorAll("[data-quality]").forEach((el) => el.addEventListener("click", () => {
+  if (el.classList.contains("is-dim")) return;
   state.tag.quality_tier = el.dataset.quality;
   syncTagButtons();
 }));
 document.querySelectorAll("[data-sec-act]").forEach((el) => el.addEventListener("click", () => {
+  if (el.classList.contains("is-dim")) return;
   const act = el.dataset.secAct;
   const cur = new Set(state.tag.secondary_acts || []);
   if (cur.has(act)) cur.delete(act);
@@ -994,12 +1646,26 @@ document.getElementById("btn-prev").addEventListener("click", () => {
 document.getElementById("btn-next").addEventListener("click", () => {
   if (state.idx + 1 < state.plates.length) { state.idx += 1; loadCurrentPlate(); }
 });
-document.getElementById("btn-eye").addEventListener("click", () => {
-  state.blurred = !state.blurred;
-  canvas.classList.toggle("is-blurred", state.blurred);
-  depthImg.classList.toggle("is-blurred", state.blurred);
-  document.getElementById("btn-eye").textContent = state.blurred ? "[P] Privacy Blur: ON" : "[P] Privacy Blur: OFF";
-  document.getElementById("btn-eye").classList.toggle("eye-red", state.blurred);
+function applyPrivacy(on) {
+  state.blurred = on;
+  canvas.classList.toggle("is-blurred", on);
+  depthImg.classList.toggle("is-blurred", on);
+  document.querySelector(".stage").classList.toggle("is-privacy", on);
+  document.body.classList.toggle("is-privacy", on);
+  const eye = document.getElementById("btn-eye");
+  eye.classList.toggle("is-on", on);
+  eye.title = on ? "Privacy blur on (P)" : "Privacy blur off (P)";
+  eye.setAttribute("aria-pressed", on ? "true" : "false");
+  eye.setAttribute("aria-label", on ? "Privacy blur on" : "Privacy blur off");
+  localStorage.setItem("crs.blur", on ? "1" : "0");
+}
+applyPrivacy(localStorage.getItem("crs.blur") !== "0");
+document.getElementById("btn-eye").addEventListener("click", () => applyPrivacy(!state.blurred));
+document.getElementById("btn-keys").addEventListener("click", () => {
+  const help = document.getElementById("key-help");
+  const open = help.hidden;
+  help.hidden = !open;
+  document.getElementById("btn-keys").setAttribute("aria-expanded", open ? "true" : "false");
 });
 document.getElementById("btn-depth-peek").addEventListener("click", () => {
   state.depthPeek = !state.depthPeek;
@@ -1008,8 +1674,46 @@ document.getElementById("btn-depth-peek").addEventListener("click", () => {
 });
 
 ["f-act", "f-shoot", "f-profile", "f-status", "f-depth", "f-multi", "f-hide-bursts"].forEach((id) =>
-  document.getElementById(id).addEventListener("change", fetchPlates)
+  document.getElementById(id).addEventListener("change", () => { paintAlbums(); fetchPlates(); })
 );
+document.getElementById("min-albums").addEventListener("click", () => {
+  state.layout.albumsOpen = !state.layout.albumsOpen;
+  applyDrawers();
+});
+document.getElementById("min-tags").addEventListener("click", () => {
+  state.layout.tagsOpen = !state.layout.tagsOpen;
+  applyDrawers();
+});
+document.querySelectorAll(".rail-icons button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.layout.tagsOpen = true;
+    applyDrawers();
+    const fold = document.querySelector(`[data-fold="${btn.dataset.open}"]`);
+    if (fold) fold.open = true;
+  });
+});
+document.querySelectorAll(".grip").forEach((grip) => {
+  grip.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault();
+    const which = grip.dataset.resize;
+    const startX = ev.clientX;
+    const start = { ...state.layout };
+    const move = (e) => {
+      if (which === "albums") state.layout.albums = Math.max(180, Math.min(480, start.albums + e.clientX - startX));
+      if (which === "tags") state.layout.tags = Math.max(240, Math.min(560, start.tags + startX - e.clientX));
+      applyDrawers();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
+});
+applyDrawers();
 
 window.addEventListener("keydown", (ev) => {
   const tag = (ev.target?.tagName || "").toUpperCase();
@@ -1023,9 +1727,16 @@ window.addEventListener("keydown", (ev) => {
     return;
   }
   const k = ev.key.toLowerCase();
-  if (ev.key >= "1" && ev.key <= "5") { state.tag.depth_level = Number(ev.key); syncTagButtons(); }
-  else if (k === "q") setChannel("insertion");
-  else if (k === "s") setChannel("shaft");
+  if (ev.key >= "1" && ev.key <= "5") {
+    const n = Number(ev.key);
+    if (legalDepths(state.tag.act_site).includes(n)) {
+      state.tag.depth_level = n;
+      pruneTag();
+      syncTagButtons();
+    }
+  }
+  else if (k === "q" && channelLegal("insertion")) setChannel("insertion");
+  else if (k === "s" && channelLegal("shaft")) setChannel("shaft");
   else if (k === "w") setChannel("fluid");
   else if (k === "e") setChannel("avoid");
   else if (k === "b") setDrawMode("brush");
@@ -1038,8 +1749,8 @@ window.addEventListener("keydown", (ev) => {
     else setBrushSize(state.brushPx + 4);
   } else if (k === "p") document.getElementById("btn-eye").click();
   else if (k === "d") document.getElementById("btn-depth-peek").click();
-  else if (k === "g") { state.tag.quality_tier = "gold_reference"; syncTagButtons(); }
-  else if (k === "o") { state.tag.quality_tier = "studio_ok"; syncTagButtons(); }
+  else if (k === "g" && state.tag.depth_level) { state.tag.quality_tier = "gold_reference"; syncTagButtons(); }
+  else if (k === "o" && state.tag.depth_level) { state.tag.quality_tier = "studio_ok"; syncTagButtons(); }
   else if (k === "x") { state.tag.quality_tier = "reject_bad"; syncTagButtons(); }
   else if (k === "r") { ev.preventDefault(); saveCurrentTag("review_queue", true); }
   else if ((ev.ctrlKey || ev.metaKey) && k === "z") { ev.preventDefault(); state.strokes.pop(); redraw(); }
@@ -1048,9 +1759,14 @@ window.addEventListener("keydown", (ev) => {
   else if (ev.key === "ArrowLeft") document.getElementById("btn-prev").click();
 });
 
+window.addEventListener("hashchange", openCanvasFromLocation);
+
 (async function init() {
+  openCanvasFromLocation();
   await fetchFilters();
-  await fetchPlates();
+  const boot = applyBootQuery();
+  paintAlbums();
+  await fetchPlates(boot);
 })();
 </script>
 </body>
