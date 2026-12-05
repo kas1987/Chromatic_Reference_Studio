@@ -44,6 +44,16 @@ _SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
         "cli_main",
         "Validate Reference Library index, sidecars, and shoots.",
     ),
+    "mine-profile": (
+        "reference_studio.mine_profile",
+        "cli_main",
+        "Mine lane_review comma lines into plate.json beside 10_dup_clean stills.",
+    ),
+    "file-profile": (
+        "reference_studio.profile_filing",
+        "cli_main",
+        "File Atlas profile stills from plate.json into catalog/acts plates.",
+    ),
 }
 
 
