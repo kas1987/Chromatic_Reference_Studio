@@ -79,3 +79,12 @@ data/
 **/.impeccable/live/manual-edit-evidence/
 **/.impeccable/live/pending-manual-edits.json
 **/.impeccable/live/*.png
+
+# Local agent / BMAD / Gemini harness notes
+_per_Gemini/
+.agents/
+.cursor/
+_bmad/
+_bmad-output/
+skills-lock.json
+
