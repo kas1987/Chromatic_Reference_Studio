@@ -67,3 +67,15 @@ _Avoid_: gallery check, QA sheet
 **Gated Hook Ladder**:
 The 3-stage boundary discipline (`Prototype` → `Boundary Lock` → `Automated Gate`) that keeps experimentation hook-free while automatically enforcing sibling-repo, DB-safety, and contract invariants in `scripts/preflight.py`, `.githooks/`, and CI.
 _Avoid_: gating throwaway prototypes, manual checklist drift
+
+**Machine Suggestion**:
+Structured output from a vision or language model about a **Plate** or album, stored with `draft_llm` or `vlm_audited` provenance; never a **Training Act** or **Caption Export** until a human lock.
+_Avoid_: auto-tag, AI label, ground truth
+
+**Caption Export**:
+Human-locked natural-language text approved for LoRA or trainer manifests (`prompt_fragment`, **Krea Sentence**, or Kohya-style sidecar `.txt`), emitted only after review — not written directly from a VLM pass on pool **Plate** paths.
+_Avoid_: machine caption, scrape line, comma-tag dump
+
+**Album Character Context**:
+The resolved Atlas performer bundle (identity, physical measurements, taxonomy assignments) attached to a shoot whose **Pool Plate** rows share one `atlas_profile`; used as read-only prompt context for album-scoped VLM batches, without mutating `CHARACTER_PROFILE` files.
+_Avoid_: Training Act, blanket album act

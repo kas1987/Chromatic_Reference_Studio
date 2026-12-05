@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T22:20:00-05:00",
+  "title": "Design System: Chromatic Reference Studio",
+  "extensions": {
+    "colorMeta": {
+      "night-void": {
+        "role": "neutral",
+        "displayName": "Night Void",
+        "canonical": "#111318",
+        "tonalRamp": ["#07080b", "#0c0e12", "#111318", "#181b22", "#20242e", "#2a3040", "#3a4258", "#eef1f8"]
+      },
+      "slate-glass": {
+        "role": "neutral",
+        "displayName": "Slate Glass",
+        "canonical": "#181b22",
+        "tonalRamp": ["#0b0d11", "#111318", "#181b22", "#20242e", "#262b38", "#2a3040", "#4a5368", "#eef1f8"]
+      },
+      "raised-slate": {
+        "role": "neutral",
+        "displayName": "Raised Slate",
+        "canonical": "#20242e",
+        "tonalRamp": ["#0e1015", "#161920", "#20242e", "#262b38", "#323846", "#4a5368", "#6d778c", "#eef1f8"]
+      },
+      "hover-slate": {
+        "role": "neutral",
+        "displayName": "Hover Slate",
+        "canonical": "#262b38",
+        "tonalRamp": ["#10131a", "#1a1e28", "#262b38", "#323846", "#3e4658", "#5a6478", "#8b93a6", "#eef1f8"]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#2a3040",
+        "tonalRamp": ["#12151c", "#1c2130", "#2a3040", "#3a4254", "#4e5870", "#6a748c", "#9aa3b8", "#eef1f8"]
+      },
+      "cool-paper": {
+        "role": "neutral",
+        "displayName": "Cool Paper",
+        "canonical": "#eef1f8",
+        "tonalRamp": ["#1a1e28", "#3a4254", "#5c6578", "#7d8698", "#a3abbc", "#c5cad6", "#eef1f8", "#f7f8fb"]
+      },
+      "muted-slate": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#949db8",
+        "tonalRamp": ["#1c2230", "#343b4e", "#4e5770", "#69738c", "#949db8", "#b4bbcc", "#d5dae6", "#eef1f8"]
+      },
+      "quiet-slate": {
+        "role": "neutral",
+        "displayName": "Quiet Slate",
+        "canonical": "#69738c",
+        "tonalRamp": ["#161b26", "#2a3142", "#424a60", "#69738c", "#8b93a8", "#b0b6c6", "#d4d8e4", "#eef1f8"]
+      },
+      "cool-signal": {
+        "role": "primary",
+        "displayName": "Cool Signal",
+        "canonical": "#38bdf8",
+        "tonalRamp": ["#062433", "#0c3d55", "#14607f", "#1d8ab4", "#38bdf8", "#7dd3fc", "#bae6fd", "#e0f2fe"]
+      },
+      "plate-well": {
+        "role": "neutral",
+        "displayName": "Plate Well",
+        "canonical": "#0b0d14",
+        "tonalRamp": ["#05060a", "#0b0d14", "#111318", "#1a1e28", "#2a3040", "#4a5368", "#8b93a8", "#eef1f8"]
+      },
+      "ready-green": {
+        "role": "tertiary",
+        "displayName": "Ready Green",
+        "canonical": "#4ade80",
+        "tonalRamp": ["#052e16", "#14532d", "#166534", "#16a34a", "#4ade80", "#86efac", "#bbf7d0", "#dcfce7"]
+      },
+      "danger-red": {
+        "role": "tertiary",
+        "displayName": "Danger Red",
+        "canonical": "#f87171",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#ef4444", "#f87171", "#fca5a5", "#fecaca", "#fee2e2"]
+      }
+    },
+    "typographyMeta": {
+      "title": { "displayName": "Title", "purpose": "Album or page name in the inner bar." },
+      "body": { "displayName": "Body", "purpose": "Controls, drawer copy, and metadata at 12px." },
+      "label": { "displayName": "Label", "purpose": "Section names and the smallest metadata." }
+    },
+    "shadows": [
+      { "name": "pane", "value": "0 10px 30px rgba(0,0,0,0.4)", "purpose": "Title bar and hovered album card." },
+      { "name": "menu", "value": "0 16px 40px rgba(0,0,0,0.35)", "purpose": "Floating filter menu." }
+    ],
+    "motion": [
+      { "name": "ease-standard", "value": "cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "150ms state changes on nav and hover." }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Icon button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "32px stroke icon for nav, rails, and the privacy eye.",
+      "html": "<button class=\"ds-icon\" type=\"button\" aria-label=\"Albums\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><rect x=\"2\" y=\"2\" width=\"5\" height=\"5\" rx=\"0.5\"/><rect x=\"9\" y=\"2\" width=\"5\" height=\"5\" rx=\"0.5\"/><rect x=\"2\" y=\"9\" width=\"5\" height=\"5\" rx=\"0.5\"/><rect x=\"9\" y=\"9\" width=\"5\" height=\"5\" rx=\"0.5\"/></svg></button>",
+      "css": ".ds-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;border:1px solid transparent;background:transparent;color:#949db8;cursor:pointer}.ds-icon svg{width:16px;height:16px}.ds-icon:hover{background:#262b38;color:#eef1f8}.ds-icon:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}"
+    },
+    {
+      "name": "Active icon button",
+      "kind": "button",
+      "refersTo": "button-icon-active",
+      "description": "The current page or selected rail icon.",
+      "html": "<button class=\"ds-icon-active\" type=\"button\" aria-current=\"page\" aria-label=\"Review\"><svg viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" aria-hidden=\"true\"><rect x=\"2\" y=\"3\" width=\"12\" height=\"10\" rx=\"1\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/></svg></button>",
+      "css": ".ds-icon-active{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;border:1px solid #38bdf8;background:rgba(56,189,248,.14);color:#38bdf8;cursor:pointer}.ds-icon-active svg{width:16px;height:16px}.ds-icon-active:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}"
+    },
+    {
+      "name": "Ghost button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Ordinary 28px action on a raised slate fill.",
+      "html": "<button class=\"ds-ghost\" type=\"button\">Export JSON</button>",
+      "css": ".ds-ghost{height:28px;padding:0 10px;border-radius:8px;border:1px solid #2a3040;background:#20242e;color:#eef1f8;font:500 11px/1 DM Sans,Segoe UI,system-ui,sans-serif;cursor:pointer}.ds-ghost:hover{background:#262b38;border-color:#38bdf8}.ds-ghost:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}.ds-ghost:disabled{opacity:.35;cursor:default}"
+    },
+    {
+      "name": "Commit button",
+      "kind": "button",
+      "refersTo": "button-commit",
+      "description": "The single filled action, used to update an album.",
+      "html": "<button class=\"ds-commit\" type=\"button\">Update album</button>",
+      "css": ".ds-commit{height:28px;padding:0 10px;border-radius:8px;border:0;background:linear-gradient(to bottom right,#5ab0fb,#3b82f6);color:#0d1936;font:600 12px/1 DM Sans,Segoe UI,system-ui,sans-serif;cursor:pointer}.ds-commit:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}.ds-commit:disabled{opacity:.35;cursor:default}"
+    },
+    {
+      "name": "Search field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "28px search on raised slate.",
+      "html": "<input class=\"ds-input\" type=\"search\" placeholder=\"Find a person…\" aria-label=\"Find a person\" />",
+      "css": ".ds-input{height:28px;width:220px;padding:6px 8px;border-radius:8px;border:1px solid #2a3040;background:#20242e;color:#eef1f8;font:400 12px/1.45 DM Sans,Segoe UI,system-ui,sans-serif}.ds-input::placeholder{color:#69738c}.ds-input:focus{border-color:#38bdf8;outline:none}"
+    },
+    {
+      "name": "Signal chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "A resolved tag.",
+      "html": "<span class=\"ds-chip\">oral</span>",
+      "css": ".ds-chip{display:inline-flex;align-items:center;height:22px;padding:2px 8px;border-radius:999px;border:1px solid #38bdf8;background:transparent;color:#38bdf8;font:500 11px/1 DM Sans,Segoe UI,system-ui,sans-serif}"
+    },
+    {
+      "name": "Glass card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A floating pane for a drawer or album title.",
+      "html": "<article class=\"ds-card\"><h2 class=\"ds-card-title\">madison_young</h2><p class=\"ds-card-meta\">138 plates</p></article>",
+      "css": ".ds-card{width:240px;padding:8px;border-radius:12px;border:1px solid #2a3040;background:color-mix(in srgb,#181b22 92%,transparent);box-shadow:0 10px 30px rgba(0,0,0,.4);color:#eef1f8;font-family:DM Sans,Segoe UI,system-ui,sans-serif}.ds-card-title{margin:0;font-size:15px;font-weight:600;letter-spacing:-.01em}.ds-card-meta{margin:4px 0 0;color:#949db8;font-size:12px;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Filter menu",
+      "kind": "custom",
+      "refersTo": "button-ghost",
+      "description": "Title-bar filter button with its open menu.",
+      "html": "<div class=\"ds-filter\"><button class=\"ds-filter-btn\" type=\"button\">Act <span>all</span></button><div class=\"ds-menu\"><button type=\"button\">all</button><button class=\"is-on\" type=\"button\">oral</button></div></div>",
+      "css": ".ds-filter{position:relative;display:inline-block;font-family:DM Sans,Segoe UI,system-ui,sans-serif}.ds-filter-btn{height:28px;padding:0 8px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:#eef1f8;font-size:12px;cursor:pointer}.ds-filter-btn span{color:#949db8;margin-right:6px}.ds-menu{margin-top:4px;min-width:160px;padding:4px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:color-mix(in srgb,#181b22 92%,transparent);box-shadow:0 16px 40px rgba(0,0,0,.35)}.ds-menu button{display:block;width:100%;text-align:left;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:#eef1f8;font-size:12px;cursor:pointer}.ds-menu button:hover{background:rgba(255,255,255,.06)}.ds-menu button.is-on{color:#38bdf8}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Desk",
+    "overview": "The studio is a glass instrument panel on a night desk. The plate is the work. Drawers, title bars, and menus float as translucent panes so the operator can tag, review, and move on without the chrome competing with the image.\n\nDensity stays tight and exact. Controls are small, quiet, and precise. Cool Signal appears only where a choice is active, a count is live, or a control is the current one. Everything else is Night Void, Slate Glass, and Cool Paper.",
+    "keyCharacteristics": [
+      "Glass panes over a near-black desk, with one soft drop shadow.",
+      "A 12px operating size and tabular counts.",
+      "Stroke icons at 16px inside 32px hit targets.",
+      "Cyan used as a signal, never as a fill for large surfaces."
+    ],
+    "rules": [
+      { "name": "The Signal Rule", "body": "Cool Signal marks selection, telemetry, and the active control. If a region is not one of those, it stays on the slate ramp.", "section": "colors" },
+      { "name": "The Quiet Type Rule", "body": "Do not introduce a display face or a size above the title. The plate is the large element.", "section": "typography" },
+      { "name": "The Glass Lift Rule", "body": "One soft shadow per floating pane. Translucency does the rest. A zero-offset halo or a hard block shadow does not belong on this desk.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep Cool Signal on selection, telemetry, and the active control.",
+      "Do float panes on Night Void with one soft shadow and a full hairline.",
+      "Do use 16px stroke icons, 8px control corners, and tabular figures for counts.",
+      "Do leave the plate as the largest region, with its thumbnails along the bottom of that card."
+    ],
+    "donts": [
+      "Don't paint a large surface in Cool Signal.",
+      "Don't add a second display typeface or a heading larger than the 15px title.",
+      "Don't use a one-sided accent bar, a hard offset shadow, or emoji as icons.",
+      "Don't draw a scrollbar track. The thumb is the control."
+    ]
+  }
+}
