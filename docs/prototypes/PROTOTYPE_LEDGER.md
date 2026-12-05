@@ -15,7 +15,7 @@ Central Git-tracked consolidation of **Wave 1** experiments in `D:\.116_Ref_Medi
 |---|---|---|---|---|
 | `wave1/vlm_runs/` — Album VLM Prefill | `vlm_tagger` | **Promoted (`ADR-0005`, gold-gated)** | `reflib_batch_v2_20261204T025019Z.md`, `album_614957_vlm_summary_*.md`, `album_402502_vlm_summary_*.md` | `Chromatic_Reference_Studio` (`:8199`) |
 | `wave1/vlm_runs/paint_demos/` | `curation` | **Active (needs spec/issue)** | `paint_demos/review.html`, `paint_demo_402502.py` | `Chromatic_Reference_Studio` (`:8199`) |
-| `wave1/vlm_runs/act_control_probe/` | `gen_control` | **Active (missing visual verdict)** | `act_control_probe/results.json`, `anal_bust_results.json` | ComfyUI workflow / `Chromatic_Nodes` |
+| `wave1/vlm_runs/act_control_probe/` | `gen_control` | **Evaluated (2026-12-04 `VERDICT.md`)** | `VERDICT.md`, `results.json`, `anal_bust_results.json`, `review.html` | ComfyUI workflow / `Chromatic_Nodes` |
 | `wave1/track1_fluid_edit/` | `fluid_mask` / `gen_control` | **Refuted (closed 2026-12-04)** | `VERDICT.md`, `results.json`, `lora_matrix/results.json`, `decomposer_10_sweep/sweep_10_results.json` | None (negative lessons retained) |
 | `wave1/album_402502_human_fluid_pilot/` | `fluid_mask` / `gen_control` | **Uncertain (mask result in `ADR-0005`; XY undecided)** | `pilot_results.json`, `145_xy_aspen_1024/xy_results.json`, `aspen_fresh_then_fluid/xy_results.json` | `Chromatic_Reference_Studio`, ComfyUI |
 | `act_depth_review/` (kept at root) | `runtime_store` | **Live `:8199` runtime (`2,712` depth repairs logged)** | `depth_fill_report.json`, `depth_integrity_audit.json`, `depth_repair_log.jsonl`, `act_depth_corrections.jsonl` | `Chromatic_Reference_Studio` (`ReferenceLibrary.review_dir`) |
@@ -47,9 +47,12 @@ Central Git-tracked consolidation of **Wave 1** experiments in `D:\.116_Ref_Medi
 
 ### 3. Act-Control Comfy Probes (`wave1/vlm_runs/act_control_probe/`)
 
-- **Status:** `active` — **missing written visual verdict.**
+- **Status:** `evaluated` (`VERDICT.md` written 2026-12-04).
 - **Recorded runs:** `results.json` (`112_anal_depth` vs `112_anal_off`, `028_oral`, `069_hands`, `058_couple`, `141_fluid`, `19.1–38.1 s`) and `anal_bust_results.json` (`125_bust`, `112_side`, `085_side`, `130_legs`, `107_overhead`, `15.1–18.1 s`).
-- **Next action:** Inspect the paired renders and write `VERDICT.md` stating whether depth control improved act fidelity over `112_anal_off`.
+- **Visual verdict:**
+  - **Depth Control (`0.45`) wins on medium/wide poses:** `112_anal_depth` (`31.3 s`) preserved the prone doggy/anal angle and stripped Character B's back tattoo, whereas `112_anal_off` (`38.1 s`) flipped to supine missionary. `058_couple`, `028_oral`, and `141_fluid` (`19.1 s`) also held layout cleanly.
+  - **Depth Control fails on tight macro crops:** `069_hands` (`21.1 s`) turned a tight two-finger macro depth map into a hallucinated full frontal spread-leg shot because close-up depth blobs lack semantic context.
+  - **`RefEdit Mode A` (`denoise 0.82` + matching act LoRA/prompt) beats Depth Control on tight contact (`112_side`, `125_modeA`, `107_overhead`, `15.1–18.1 s`)**, provided act LoRA/prompt is included (`141_aspen` without act LoRA drifted to two clones on a beach). `Z3`-only `img2img` (`0.42`) left heavy Character B identity/tattoo/watermark bleed.
 
 ### 4. Fluid Edit, LoRA Matrix & Decomposer Sweep (`wave1/track1_fluid_edit/`)
 
