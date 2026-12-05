@@ -39,9 +39,18 @@ _TEXT_SUFFIXES = frozenset(
 _CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}\s|={7}$|>{7}\s)", re.MULTILINE)
 _BANNED_COMFY_IMPORTS = frozenset({"comfy", "comfy_api", "folder_paths", "nodes"})
 _BANNED_COMFY_SYMBOLS = frozenset(
-    {"NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "INPUT_TYPES", "comfy_entrypoint"}
+    {
+        "NODE_CLASS_MAPPINGS",
+        "NODE_DISPLAY_NAME_MAPPINGS",
+        "INPUT_TYPES",
+        "comfy_entrypoint",
+    }
 )
-_PROTECTED_REVIEW_TABLES = ("plate_depth_tags", "plate_metadata_audit", "archived_plates_log")
+_PROTECTED_REVIEW_TABLES = (
+    "plate_depth_tags",
+    "plate_metadata_audit",
+    "archived_plates_log",
+)
 _DROP_REVIEW_TABLE_RE = re.compile(
     r"\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:plate_depth_tags|plate_metadata_audit|archived_plates_log)\b",
     re.IGNORECASE,
@@ -137,7 +146,7 @@ def check_canonical_acts_contract(
             lib_root = Path(env_root)
         else:
             anchor = root.resolve().anchor or "D:\\"
-            lib_root = Path(anchor) / ".000_AI_Studio_Lib" / "media" / "reference-library"
+            lib_root = Path(anchor) / ".116_Ref_Media"
 
     contract_path = lib_root / "canonical_acts.json"
     if contract_path.is_file():
@@ -173,17 +182,28 @@ def check_no_comfyui_pack_leak(root: Path) -> list[str]:
                 for alias in node.names:
                     top = alias.name.split(".", 1)[0]
                     if top in _BANNED_COMFY_IMPORTS:
-                        errors.append(f"{rel}:{node.lineno} banned ComfyUI import {alias.name!r}")
+                        errors.append(
+                            f"{rel}:{node.lineno} banned ComfyUI import {alias.name!r}"
+                        )
             elif isinstance(node, ast.ImportFrom) and node.module:
                 top = node.module.split(".", 1)[0]
                 if top in _BANNED_COMFY_IMPORTS:
-                    errors.append(f"{rel}:{node.lineno} banned ComfyUI import from {node.module!r}")
-            elif isinstance(node, ast.FunctionDef) and node.name in _BANNED_COMFY_SYMBOLS:
+                    errors.append(
+                        f"{rel}:{node.lineno} banned ComfyUI import from {node.module!r}"
+                    )
+            elif (
+                isinstance(node, ast.FunctionDef) and node.name in _BANNED_COMFY_SYMBOLS
+            ):
                 errors.append(f"{rel}:{node.lineno} banned ComfyUI symbol {node.name}")
             elif isinstance(node, ast.Assign):
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id in _BANNED_COMFY_SYMBOLS:
-                        errors.append(f"{rel}:{node.lineno} banned ComfyUI assign {target.id}")
+                    if (
+                        isinstance(target, ast.Name)
+                        and target.id in _BANNED_COMFY_SYMBOLS
+                    ):
+                        errors.append(
+                            f"{rel}:{node.lineno} banned ComfyUI assign {target.id}"
+                        )
     return errors
 
 
@@ -267,9 +287,13 @@ def check_loopback_and_path_guard(root: Path) -> list[str]:
     called = {_call_name(n) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     errors: list[str] = []
     if "is_loopback_remote" not in called:
-        errors.append("src/reference_studio/server.py: missing call to is_loopback_remote()")
+        errors.append(
+            "src/reference_studio/server.py: missing call to is_loopback_remote()"
+        )
     if "validate_relative_path" not in called:
-        errors.append("src/reference_studio/server.py: missing call to validate_relative_path()")
+        errors.append(
+            "src/reference_studio/server.py: missing call to validate_relative_path()"
+        )
     return errors
 
 

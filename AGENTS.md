@@ -1,43 +1,16 @@
 # Chromatic_Reference_Studio — Agent Constitution
 
-Standalone studio surface (`D:\.115_Chromatic_Reference_Studio`) for the `:8199` Depth Tagger, Act-Depth Review, and Reference Library curation/triage/audit suite extracted from `D:\.110_Chromatic_Nodes`.
+- **Surface:** `D:\.115_Chromatic_Reference_Studio` (`:8199` Depth Tagger, Act-Depth Review, Reference Library curation/triage). D:\ stack: [`D:\.000_AI\docs\AGENT_SURFACE.md`](../.000_AI/docs/AGENT_SURFACE.md); GPU mutex: `E:\.000_Repos\Chromatic_Router`.
+- **Boundary (`ADR-0001`/`0002`):** Exclusive read/write owner of `reference_library.db`, `canonical_acts.json`, and `:8199` curation UIs. Sibling `D:\.110_Chromatic_Nodes` is read-only (`?mode=ro`, zero pip dep); keep 7 `CANONICAL_ACTS` single-sourced across both. Never import ComfyUI modules or register Comfy nodes in `src/reference_studio/`.
 
-## Scope & Sibling Boundary
+## Hard Rules
 
-- **This repo (`Chromatic_Reference_Studio`):** Exclusive read/write owner of the reference library (`reference_library.db` schema, WAL migrations, and writes), `canonical_acts.json` curation, `:8199` bulk insertion & depth tagger UI, act-depth review UI, and CPU triage/audit tooling (`ADR-0001`).
-- **Sibling node pack (`D:\.110_Chromatic_Nodes`):** Comfy Registry-clean ComfyUI V3 node pack consuming `reference_library.db` strictly read-only (`?mode=ro` in `TaxonomyCatalog`, honoring Human `Training Act` labels and hiding `reject`/`archive`/`reject_bad` plates) with zero pip dependency on this repo. Keep `CANONICAL_ACTS` (7 acts) and `canonical_acts.json` single-sourced across both repos (`ADR-0002`).
-- **Standalone Isolation:** Never import ComfyUI runtime modules (`comfy`, `comfy_api`, `folder_paths`) or register ComfyUI nodes (`NODE_CLASS_MAPPINGS`, `comfy_entrypoint`) inside `src/reference_studio/`.
+- **CPU-First & Mutex:** `SHA256`/`dHash <= 5`, framing, and Laplacian sharpness (`>= 250.0`) run on CPU first; check `Chromatic_Router` before ComfyUI/VLM workloads.
+- **Training Act Purity (`ADR-0014`/`0015`):** `CANONICAL_ACTS` = 7 frame-visible acts (`body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`). Training Act = Human Act on non-rejected/non-archived plates only; never promote Machine Act. Keep `insertion_site`, `cast_scale`, `fluid_presence`, `fluid_sources`/`fluid_amount` orthogonal.
+- **Non-Destructive WAL & Safety:** Preserve `plate_depth_tags`, `plate_metadata_audit`, `archived_plates_log` (no `DROP TABLE`, unscoped `DELETE`, or `os.replace()` on `reference_library.db`). Use `validate_relative_path` and `is_loopback_remote` on `:8199` writes.
+- **Confidence & Provenance:** Emit `(value, confidence, reliable, source)` (`high|medium|low|abstained`; `abstained` = `null`/`False`). Include `written_by`, `source_evidence`, `confidence_tier`, `supersedes_id` on profile/audit/ADR writes.
 
-## Hard Engineering & Data Rules
+## Gated Hook Ladder & Workflow
 
-- **CPU-First Gatekeeping:** File hashing (`SHA256`, `dHash <= 5`), framing checks, and Laplacian sharpness gates (`>= 250.0`) run on CPU before any GPU or VLM calls. Check `Chromatic_Router` (`E:\.000_Repos\Chromatic_Router`) before loading ComfyUI or VLM workloads.
-- **Training Act & 7-Act Purity (`Chromatic_Nodes` `ADR-0014` / `ADR-0015`):** `CANONICAL_ACTS` stays strictly 7 frame-visible acts (`body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`). A **Training Act** is strictly the **Human Act** on a non-rejected, non-archived plate; a **Machine Act** is evidence only and is never promoted to a Training Act. Keep `insertion_site`, `cast_scale`, `fluid_presence`, and `fluid_sources`/`fluid_amount` orthogonal.
-- **Non-Destructive WAL Projection:** Projection rebuilds into `reference_library.db` must preserve human-review tables (`plate_depth_tags`, `plate_metadata_audit`, `archived_plates_log`). Never `DROP TABLE` or run unscoped `DELETE FROM` on those tables, and never overwrite `reference_library.db` via `os.replace()`.
-- **Confidence & Abstention:** Every metric emits `(value, confidence, reliable, source)` where `confidence` is `high | medium | low | abstained` (`abstained` requires `value: null`, `reliable: false`).
-- **Path Safety & Loopback:** Guard all relative filesystem paths against traversal (`validate_relative_path`) and restrict write endpoints on `:8199` to loopback clients (`is_loopback_remote`).
-- **Mandatory Provenance Header:** Every profile update, audit record, or architectural decision record must include `written_by`, `source_evidence`, `confidence_tier` (`locked_human | verified_cpu | vlm_audited | draft_llm`), and `supersedes_id`.
-
-## Gated Hook Ladder (Fast Iteration Without Drift)
-
-Use the 3-stage ladder so prototyping stays fast while locked boundaries never regress:
-
-1. **Stage 1 — Prototype (Zero gates):** Throwaway scripts, exploratory UI tweaks, and single-consumer experiments stay un-gated until a seam stabilizes.
-2. **Stage 2 — Boundary Lock:** Once a rule crosses the sibling repo boundary, DB schema, or safety seam (or serves 2+ consumers), record an ADR in `docs/adr/` and add a sub-second check to `scripts/preflight.py`.
-3. **Stage 3 — Automated Hooks (`.githooks/` + CI):**
-   - Enable once per clone: `git config core.hooksPath .githooks` (disable with `git config --unset core.hooksPath`; bypass for an emergency WIP checkpoint on a feature branch with `git commit --no-verify`).
-   - **`.githooks/pre-commit` (`< 2s`):** `scripts/preflight.py` + `ruff check` on staged `.py` files only.
-   - **`.githooks/pre-push`:** `scripts/preflight.py` + contract tests (`test_preflight.py`, `test_canonical_acts_parity.py`, `test_reference_library_module.py`).
-
-## Agent skills
-
-### Issue tracker
-
-Issues and specs live in GitHub Issues (`kas1987/Chromatic_Reference_Studio`) via `gh` CLI. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Five canonical triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context layout (`GLOSSARY.md` + `docs/adr/` at repo root, created lazily by `/domain-modeling`). See `docs/agents/domain.md`.
+- **Ladder:** `Prototype` (zero gates) → `Boundary Lock` (ADR in `docs/adr/` + sub-second `scripts/preflight.py`) → `Automated Gate` (`.githooks/pre-commit`: `preflight.py` + `ruff check`; `.githooks/pre-push`: `preflight.py` + contract tests; enable via `git config core.hooksPath .githooks`).
+- **Issues / Docs / Flow:** `gh` CLI on `kas1987/Chromatic_Reference_Studio` (`docs/agents/{issue-tracker,triage-labels,domain,engineering-workflow}.md`, `GLOSSARY.md`).

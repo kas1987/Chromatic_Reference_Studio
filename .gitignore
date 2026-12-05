@@ -61,3 +61,30 @@ tmp/
 
 # Scraped / harvested third-party taxonomy data stays local
 data/
+
+# Impeccable runtime state and per-dev overrides (keep config.json, design.json, surfaces/, critique/ignore.md tracked)
+**/.impeccable/config.local.json
+**/.impeccable/hook.cache.json
+**/.impeccable/hook.pending.json
+**/.impeccable/*.png
+**/.impeccable/review/
+**/.impeccable/questions/
+**/.impeccable/live/server.json
+**/.impeccable/live/sessions/
+**/.impeccable/live/previews/
+**/.impeccable/live/annotations/
+**/.impeccable/live/cache/
+**/.impeccable/live/manual-edit-apply-transaction.json
+**/.impeccable/live/manual-edit-events.jsonl
+**/.impeccable/live/manual-edit-evidence/
+**/.impeccable/live/pending-manual-edits.json
+**/.impeccable/live/*.png
+
+# Local agent / BMAD / Gemini harness notes
+_per_Gemini/
+.agents/
+.cursor/
+_bmad/
+_bmad-output/
+skills-lock.json
+

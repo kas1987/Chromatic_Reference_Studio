@@ -112,10 +112,14 @@ _MULTI_RE = re.compile(
     re.I,
 )
 _SOLO_RE = re.compile(r"\b(?:solo[ _-]masturbation|masturbation)\b", re.I)
-_CREAMPIE_RE = re.compile(r"\b(?:creampie|visible[ _-]internal[ _-]ejaculation)\b", re.I)
+_CREAMPIE_RE = re.compile(
+    r"\b(?:creampie|visible[ _-]internal[ _-]ejaculation)\b", re.I
+)
 
 
-def load_canonical_acts_contract(ref_lib_root: Path | str | None = None) -> tuple[str, ...]:
+def load_canonical_acts_contract(
+    ref_lib_root: Path | str | None = None,
+) -> tuple[str, ...]:
     """Load `canonical_acts.json` at `REFERENCE_LIBRARY_ROOT`, falling back to `CANONICAL_ACTS`."""
     if ref_lib_root is not None:
         root = Path(ref_lib_root)
@@ -125,7 +129,7 @@ def load_canonical_acts_contract(ref_lib_root: Path | str | None = None) -> tupl
             root = Path(env_root)
         else:
             anchor = Path(__file__).resolve().anchor or "D:\\"
-            root = Path(anchor) / ".000_AI_Studio_Lib" / "media" / "reference-library"
+            root = Path(anchor) / ".116_Ref_Media"
 
     contract_path = root / "canonical_acts.json"
     if not contract_path.is_file():
@@ -159,7 +163,9 @@ def normalize_act_bucket(
         if folder_clean == "cumshot":
             return "fluid_result"
         if folder_clean == "blowjob":
-            if _HANDS_FEET_RE.search(cap_and_tags) and not _ORAL_RE.search(cap_and_tags):
+            if _HANDS_FEET_RE.search(cap_and_tags) and not _ORAL_RE.search(
+                cap_and_tags
+            ):
                 return "hands_and_feet"
             return "oral"
         if folder_clean == "vaginal":

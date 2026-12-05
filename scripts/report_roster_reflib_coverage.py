@@ -1,4 +1,5 @@
 """Report Gold + reference_pull rosters vs Atlas folders and reference_library.db."""
+
 from __future__ import annotations
 
 import argparse
@@ -16,7 +17,7 @@ if str(SRC) not in sys.path:
 
 from reference_studio.pornpics_taxonomy.atlas import DEFAULT_ATLAS_ROOT
 
-REF_DB = Path(r"D:\.000_AI_Studio_Lib\media\reference-library\reference_library.db")
+REF_DB = Path(r"D:\.116_Ref_Media\reference_library.db")
 IMG_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 DEFAULT_OUT = ROOT / "data" / "pornpics" / "roster_atlas_reflib_coverage.md"
 

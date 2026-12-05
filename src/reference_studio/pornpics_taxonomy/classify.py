@@ -1,19 +1,9 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
+from ..acts import CANONICAL_ACTS, normalize_act_bucket
 from .parse import ParsedTag
-
-CANONICAL_ACTS: tuple[str, ...] = (
-    "body_only",
-    "solo",
-    "oral",
-    "hands_and_feet",
-    "one_site_penetration",
-    "multi_insertion",
-    "fluid_result",
-)
 
 PRIMARY_CATEGORIES: tuple[str, ...] = (
     "act_candidate",
@@ -119,105 +109,24 @@ def _infer_act(
     tokens: set[str],
     joined: str,
 ) -> tuple[str, str | None, str] | None:
-    if _contains_any(
-        slug,
-        tokens,
+    token_list = list(tokens)
+    raw = slug.replace("-", "_")
+    act = normalize_act_bucket(raw, token_list, caption=joined, atlas_folder="")
+    if act is None:
+        act = normalize_act_bucket(None, token_list, caption=joined, atlas_folder="")
+    if act is None or act not in CANONICAL_ACTS:
+        return None
+    hint = next(
         (
-            "creampie",
-            "cumshot",
-            "facial",
-            "cum-on",
-            "cum-in",
-            "swallow",
-            "gokkun",
-            "bukkake",
-            "cumflation",
+            t
+            for t in token_list
+            if normalize_act_bucket(t.replace("-", "_"), caption=joined, atlas_folder="")
         ),
-    ):
-        hint = "visible_internal_ejaculation" if "creampie" in slug else "ejaculation_on_face"
-        if "swallow" in slug or "gokkun" in slug or "mouth" in slug:
-            hint = "oral_ingestion_semen"
-        return ("fluid_result", hint, "high")
-
-    if _contains_any(
-        slug,
-        tokens,
-        (
-            "blowjob",
-            "deepthroat",
-            "cunnilingus",
-            "facesitting",
-            "face-sitting",
-            "rimjob",
-            "rimming",
-            "69",
-        ),
-    ):
-        is_penile = "blowjob" in joined or "deepthroat" in joined
-        hint = "oral_penetration_penis" if is_penile else "cunnilingus"
-        return ("oral", hint, "high")
-
-    if _contains_any(slug, tokens, ("handjob", "footjob", "hand-job", "foot-job")):
-        hint = "foot_stimulation" if "foot" in joined else "hand_stimulation"
-        return ("hands_and_feet", hint, "high")
-
-    if _contains_any(
-        slug,
-        tokens,
-        (
-            "masturbat",
-            "dildo",
-            "vibrator",
-            "toy",
-            "fingering",
-            "squirt",
-        ),
-    ) and not _contains_any(slug, tokens, ("double", "threesome", "gangbang", "dp")):
-        if "squirt" in slug:
-            return ("fluid_result", "squirting", "medium")
-        return ("solo", "solo_masturbation", "medium")
-
-    if _contains_any(
-        slug,
-        tokens,
-        (
-            "threesome",
-            "gangbang",
-            "orgy",
-            "double-penetration",
-            "double-penetration",
-            "dp",
-            "dbl",
-            "airtight",
-            "mmf",
-            "ffm",
-            "foursome",
-        ),
-    ) or re.search(r"(^|-)dp($|-)", slug):
-        return ("multi_insertion", "double_penetration", "high")
-
-    if _contains_any(
-        slug,
-        tokens,
-        (
-            "anal",
-            "doggy",
-            "missionary",
-            "cowgirl",
-            "piledriver",
-            "fisting",
-            "vaginal",
-            "sex",
-            "penetration",
-            "pov",
-        ),
-    ):
-        hint = "anal_penetration" if "anal" in joined else "vaginal_penetration"
-        if "fisting" in joined:
-            hint = "fisting"
-        return ("one_site_penetration", hint, "medium")
-
-    if _contains_any(slug, tokens, ("clothed", "dressed", "sfw", "non-nude")):
-        return ("body_only", "body_view", "low")
-
-    return None
+        raw or None,
+    )
+    confidence = (
+        "high"
+        if act in {"oral", "fluid_result", "multi_insertion", "one_site_penetration"}
+        else "medium"
+    )
+    return (act, hint, confidence)

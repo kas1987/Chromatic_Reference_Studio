@@ -1,7 +1,8 @@
 """PornPics tag index taxonomy — parse harvested links, classify slugs, write SQLite."""
 
+from ..acts import CANONICAL_ACTS
 from .album import AlbumUpsertResult, ensure_album_schema, upsert_external_album
-from .classify import CANONICAL_ACTS, TagClassification, classify_tag
+from .classify import TagClassification, classify_tag
 from .gallery import ParsedGallery, ParsedPerformer, parse_gallery_html
 from .gold import GoldSyncResult, sync_gold_roster
 from .parse import ParsedTag, load_index, parse_tags
