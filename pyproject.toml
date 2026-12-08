@@ -24,6 +24,7 @@ triage = [
 dev = [
   "pytest>=8.0",
   "pytest-asyncio>=0.23",
+  "fastmcp>=2.0",
 ]
 
 [project.scripts]
@@ -31,6 +32,7 @@ ref-studio = "reference_studio.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false
 
 [tool.setuptools.package-data]
 reference_studio = ["web/*.html"]
@@ -49,6 +51,10 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 "scripts/*.py" = ["E402", "E501", "B007"]
+"src/studio_review/collical_*.py" = ["E501"]
+"tests/collical_fixtures.py" = ["E501"]
+"tests/test_collical_*.py" = ["E501", "E731"]
+"tests/collical_rehearse_fixtures.py" = ["E501"]
 
 [dependency-groups]
 dev = [
