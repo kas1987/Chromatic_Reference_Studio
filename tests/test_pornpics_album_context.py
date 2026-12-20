@@ -1008,36 +1008,20 @@ def test_backfill_defaults_follow_shared_library_root(
 def test_full_scrape_delays_before_second_gallery_fetch(tmp_path: Path) -> None:
     scrape = _load_script("scrape_pornpics_shoots_delay", "scrape_pornpics_shoots.py")
     events: list[object] = []
-
-    class FakeRef:
-        DEFAULT_GALLERIES = [
-            {
-                "url": "https://www.pornpics.com/galleries/90778867/",
-                "canonical_act_group": "",
-                "lanes": [],
-                "notes": "",
-            }
-        ]
-
-        def scrape_gallery(self, _sess, _spec, *, shoots_root: Path):
-            events.append("helper")
-            return {"shoot_key": "pornpics_90778867", "title": "kept"}
-
-    monkeypatch_sleep = 11.0
+    html = (FIXTURES / "gallery_rachel_starr_90778867.html").read_text(encoding="utf-8")
 
     def fetch(_sess, url: str) -> str:
-        events.append("fetch")
-        assert url.endswith("/90778867/")
-        return (FIXTURES / "gallery_rachel_starr_90778867.html").read_text(encoding="utf-8")
+        events.append(("fetch", url))
+        return html
 
-    scrape._load_ref_media_module = lambda: FakeRef()
     scrape.fetch_gallery_html = fetch
     scrape.time.sleep = lambda seconds: events.append(("sleep", seconds))
-    scrape.random.uniform = lambda _a, _b: monkeypatch_sleep
+    scrape.html_delay_seconds = lambda: 11.0
     rc = scrape.main(
         [
             "--ids",
             "90778867",
+            "59500405",
             "--shoots-root",
             str(tmp_path / "shoots"),
             "--pornpics-db",
@@ -1047,7 +1031,11 @@ def test_full_scrape_delays_before_second_gallery_fetch(tmp_path: Path) -> None:
         ]
     )
     assert rc == 0
-    assert events.index("helper") < events.index(("sleep", 11.0)) < events.index("fetch")
+    fetches = [item for item in events if isinstance(item, tuple) and item[0] == "fetch"]
+    assert len(fetches) == 2
+    assert events.index(("sleep", 11.0)) < events.index(fetches[1])
+    with pytest.raises(SystemExit, match="HOLD"):
+        scrape.main(["--download", "--ids", "90778867"])
 
 
 def test_fetch_gallery_html_treats_captcha_widgets_as_blocks() -> None:

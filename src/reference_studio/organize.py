@@ -24,7 +24,7 @@ from typing import Any
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from .acts import CANONICAL_ACTS, normalize_act_bucket
-from .library import ReferenceLibrary, default_ref_lib_root, default_shoots_db
+from .library import ReferenceLibrary, default_ref_lib_root
 from .path_guard import (
     PathTraversalError,
     normalize_relative_posix,
@@ -1002,11 +1002,9 @@ def write_reference_library_db(
 
     target_min = int(blueprint.get("target_min") or 3)
     target_max = int(blueprint.get("target_max") or 5)
+    # Retired reference_shoots.db is never auto-selected. Pass --shoots-db only
+    # for an explicit read-only import; ingest writes reference_library.db.
     eff_shoots_db = shoots_db_path
-    if eff_shoots_db is None and root.resolve() == default_ref_lib_root().resolve():
-        cand_shoots = default_shoots_db()
-        if cand_shoots.is_file():
-            eff_shoots_db = cand_shoots
 
     conn = sqlite3.connect(str(db_path), timeout=15.0)
     conn.row_factory = sqlite3.Row

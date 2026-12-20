@@ -13,7 +13,7 @@ from .atlas import DEFAULT_ATLAS_ROOT
 from .gallery import ParsedGallery, pornstar_slug_to_atlas_slug
 from .store import SCHEMA as TAG_SCHEMA
 
-ALBUM_SCHEMA_VERSION = 2
+ALBUM_SCHEMA_VERSION = 3
 _ATLAS_DIR_SLUG_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 
 ALBUM_SCHEMA = """
@@ -59,6 +59,31 @@ CREATE TABLE IF NOT EXISTS external_album_performer (
 
 CREATE INDEX IF NOT EXISTS idx_external_album_performer_atlas
     ON external_album_performer(atlas_profile);
+
+CREATE TABLE IF NOT EXISTS external_category (
+    slug TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    album_count INTEGER NOT NULL DEFAULT 0,
+    facet_crosswalk_json TEXT NOT NULL DEFAULT '{}',
+    written_by TEXT NOT NULL DEFAULT '',
+    source_evidence TEXT NOT NULL DEFAULT '',
+    confidence_tier TEXT NOT NULL DEFAULT 'verified_cpu',
+    supersedes_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS performer_page_observation (
+    pornpics_slug TEXT NOT NULL,
+    label TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    values_json TEXT NOT NULL DEFAULT '[]',
+    profile_url TEXT NOT NULL DEFAULT '',
+    fetched_at_utc TEXT NOT NULL DEFAULT '',
+    written_by TEXT NOT NULL DEFAULT '',
+    source_evidence TEXT NOT NULL DEFAULT '',
+    confidence_tier TEXT NOT NULL DEFAULT 'verified_cpu',
+    supersedes_id TEXT,
+    PRIMARY KEY (pornpics_slug, label)
+);
 """
 
 
@@ -76,6 +101,11 @@ def ensure_album_schema(conn: sqlite3.Connection) -> None:
     """Create album tables and bump schema_meta when needed."""
     conn.executescript(TAG_SCHEMA)
     conn.executescript(ALBUM_SCHEMA)
+    cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(external_album)").fetchall()}
+    if "rating_pct" not in cols:
+        conn.execute("ALTER TABLE external_album ADD COLUMN rating_pct INTEGER")
+    if "views" not in cols:
+        conn.execute("ALTER TABLE external_album ADD COLUMN views INTEGER")
     conn.execute(
         "INSERT OR REPLACE INTO schema_meta(key, value) VALUES (?, ?)",
         ("schema_version", str(ALBUM_SCHEMA_VERSION)),
@@ -147,8 +177,8 @@ def upsert_external_album(
                     gallery_id, shoot_key, external_url, external_title,
                     channel, channels_json, categories_json, tags_json,
                     fetched_at_utc, written_by, source_evidence,
-                    confidence_tier, supersedes_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    confidence_tier, supersedes_id, rating_pct, views
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
                 ON CONFLICT(gallery_id) DO UPDATE SET
                     shoot_key=excluded.shoot_key,
                     external_url=excluded.external_url,
@@ -160,7 +190,9 @@ def upsert_external_album(
                     fetched_at_utc=excluded.fetched_at_utc,
                     written_by=excluded.written_by,
                     source_evidence=excluded.source_evidence,
-                    confidence_tier=excluded.confidence_tier
+                    confidence_tier=excluded.confidence_tier,
+                    rating_pct=excluded.rating_pct,
+                    views=excluded.views
                 """,
                 (
                     parsed.gallery_id,
@@ -175,6 +207,8 @@ def upsert_external_album(
                     written_by,
                     evidence,
                     confidence_tier,
+                    parsed.rating_pct,
+                    parsed.views,
                 ),
             )
             conn.execute(
@@ -222,6 +256,9 @@ def upsert_external_album(
                         atlas,
                     ),
                 )
+            from .categories import refresh_category_buckets
+
+            refresh_category_buckets(conn)
         return AlbumUpsertResult(
             gallery_id=parsed.gallery_id,
             shoot_key=shoot_key,
