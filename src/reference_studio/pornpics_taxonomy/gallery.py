@@ -23,7 +23,7 @@ _ANTIBOT_MARKERS = (
     "hcaptcha",
 )
 _GALLERY_MARKUP_RE = re.compile(
-    r"gallery-info|>Channel:|>Models:|>Categories:|>Tags\s*List:",
+    r"gallery-info|>Channel:|>Models:|>Categories:|>Tags(?:\s*List)?:",
     re.I,
 )
 _H1_RE = re.compile(r"<h1[^>]*>(.*?)</h1>", re.I | re.S)
@@ -37,16 +37,27 @@ _CHANNEL_BLOCK_RE = re.compile(
     re.I | re.S,
 )
 _MODELS_BLOCK_RE = re.compile(
-    r">Models:\s*(.*?)(?:Categories:|Tags\s*List:|Views:|</div>\s*<div class=['\"]gallery-info)",
+    r">Models:\s*(.*?)(?:Categories:|Tags(?:\s*List)?:|Views:|Rating:"
+    r"|</div>\s*<div class=['\"]gallery-info)",
     re.I | re.S,
 )
 _CATEGORIES_BLOCK_RE = re.compile(
-    r">Categories:\s*(.*?)(?:Tags\s*List:|Views:|</div>\s*<div class=['\"]gallery-info)",
+    r">Categories:\s*(.*?)(?:Tags(?:\s*List)?:|Views:|Rating:"
+    r"|</div>\s*<div class=['\"]gallery-info)",
     re.I | re.S,
 )
 _TAGS_BLOCK_RE = re.compile(
-    r">Tags\s*List:\s*(.*?)(?:Views:|</div>\s*<div class=['\"]gallery-info|</div>\s*</div>)",
+    r">Tags(?:\s*List)?:\s*(.*?)(?:Views:|Rating:"
+    r"|</div>\s*<div class=['\"]gallery-info|</div>\s*</div>)",
     re.I | re.S,
+)
+_RATING_RE = re.compile(
+    r"(?:Rating|Rate)\s*:?\s*(?:<[^>]+>\s*)*(\d{1,3})\s*%",
+    re.I,
+)
+_VIEWS_RE = re.compile(
+    r"Views:\s*(?:<[^>]+>\s*)*([\d,]+)",
+    re.I,
 )
 _ANCHOR_RE = re.compile(
     r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
@@ -78,6 +89,8 @@ class ParsedGallery:
     categories: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     performers: list[ParsedPerformer] = field(default_factory=list)
+    rating_pct: int | None = None
+    views: int | None = None
 
 
 def extract_gallery_id(url: str) -> str:
@@ -94,8 +107,6 @@ def extract_gallery_id(url: str) -> str:
 def html_is_antibot_challenge(html: str) -> bool:
     """True for CAPTCHA / interstitial HTML that must not be stored as a gallery."""
     lower = (html or "").lower()
-    if "gallery-info" in lower:
-        return False
     return any(marker in lower for marker in _ANTIBOT_MARKERS)
 
 
@@ -226,6 +237,19 @@ def parse_gallery_html(html: str, *, gallery_url: str) -> ParsedGallery:
                 tags.append(_slugify_label(label))
     tags = _unique([t.lower() for t in tags])
 
+    rating_pct: int | None = None
+    rating_match = _RATING_RE.search(html)
+    if rating_match:
+        value = int(rating_match.group(1))
+        if 0 <= value <= 100:
+            rating_pct = value
+    views: int | None = None
+    views_match = _VIEWS_RE.search(html)
+    if views_match:
+        digits = views_match.group(1).replace(",", "")
+        if digits.isdigit():
+            views = int(digits)
+
     return ParsedGallery(
         gallery_id=gallery_id,
         external_url=gallery_url.strip(),
@@ -235,6 +259,8 @@ def parse_gallery_html(html: str, *, gallery_url: str) -> ParsedGallery:
         categories=categories,
         tags=tags,
         performers=performers,
+        rating_pct=rating_pct,
+        views=views,
     )
 
 

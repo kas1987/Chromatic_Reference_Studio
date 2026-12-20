@@ -11,9 +11,7 @@ pornpics_tags.db (`external_album*`).
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
-import random
 import sys
 import time
 from pathlib import Path
@@ -28,62 +26,24 @@ from reference_studio.pornpics_taxonomy.gallery import (  # noqa: E402
     external_tags_for_provenance,
     extract_gallery_id,
     extract_title,
-    html_is_antibot_challenge,
     normalize_provenance_tags,
     parse_gallery_html,
 )
+from reference_studio.pornpics_taxonomy.http import (  # noqa: E402
+    AntiBotBlockedError,
+    fetch_html,
+    html_delay_seconds,
+    polite_session,
+)
 
 PP_BASE = "https://www.pornpics.com"
-HTML_DELAY_RANGE = (10.0, 12.0)
 REQUEST_TIMEOUT = 20
 DEFAULT_SHOOTS_ROOT = Path(r"D:\.116_Ref_Media\shoots")
 DEFAULT_PORNPICS_DB = ROOT / "data" / "pornpics" / "pornpics_tags.db"
-REF_MEDIA_SCRAPE = Path(r"D:\.116_Ref_Media\scripts\scrape_pornpics_shoots.py")
-
-USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:125.0) Gecko/20100101 Firefox/125.0",
-]
-
-class AntiBotBlockedError(RuntimeError):
-    """Raised when an endpoint presents an anti-bot or rate-limit challenge."""
 
 
 def _session():
-    try:
-        import cloudscraper
-
-        sess = cloudscraper.create_scraper(
-            browser={"browser": "chrome", "platform": "windows", "mobile": False}
-        )
-    except ImportError:
-        import requests
-
-        sess = requests.Session()
-    sess.headers.update(
-        {
-            "User-Agent": random.choice(USER_AGENTS),
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.9",
-            "Accept-Encoding": "gzip, deflate",
-            "DNT": "1",
-            "Connection": "keep-alive",
-        }
-    )
-    return sess
-
-
-def _load_ref_media_module():
-    if not REF_MEDIA_SCRAPE.is_file():
-        return None
-    spec = importlib.util.spec_from_file_location(
-        "ref_media_scrape_pornpics", REF_MEDIA_SCRAPE
-    )
-    if spec is None or spec.loader is None:
-        return None
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    return polite_session()
 
 
 def album_fields_from_html(html: str, gallery_url: str) -> dict[str, Any]:
@@ -99,6 +59,8 @@ def album_fields_from_html(html: str, gallery_url: str) -> dict[str, Any]:
             "categories": normalize_provenance_tags(list(parsed.categories)),
             "tags": normalize_provenance_tags(list(parsed.tags)),
             "external_tags": tags,
+            "rating_pct": parsed.rating_pct,
+            "views": parsed.views,
             "performers": [
                 {
                     "display_name": p.display_name,
@@ -156,22 +118,16 @@ def persist_album_context(
 
 def fetch_gallery_html(session, url: str) -> str:
     session.headers.update({"Referer": f"{PP_BASE}/"})
-    resp = session.get(url, timeout=REQUEST_TIMEOUT)
-    if resp.status_code in (403, 429, 503):
-        raise AntiBotBlockedError(f"HTTP {resp.status_code} fetching {url}")
-    resp.raise_for_status()
-    if html_is_antibot_challenge(resp.text):
-        raise AntiBotBlockedError(f"Anti-bot challenge encountered on {url}")
-    return resp.text
+    try:
+        return fetch_html(session, url, timeout=REQUEST_TIMEOUT)
+    except AntiBotBlockedError:
+        raise
 
 
 def html_after_plate_scrape(session, url: str, meta: dict[str, Any] | None) -> str:
-    """Reuse HTML the plate scraper already fetched, or wait before a second GET."""
-    if isinstance(meta, dict):
-        cached = meta.get("gallery_html")
-        if isinstance(cached, str) and cached.strip():
-            return cached
-    time.sleep(random.uniform(*HTML_DELAY_RANGE))
+    """Always re-fetch; never persist or reuse raw gallery HTML."""
+    del meta
+    time.sleep(html_delay_seconds())
     return fetch_gallery_html(session, url)
 
 
@@ -213,23 +169,6 @@ def scrape_gallery_meta_only(
     )
 
 
-def _select_galleries(mod, ids_filter: set[str] | None) -> list[dict[str, Any]]:
-    galleries = list(getattr(mod, "DEFAULT_GALLERIES", []) or [])
-    if not ids_filter:
-        return galleries
-    selected: list[dict[str, Any]] = []
-    for spec in galleries:
-        gid = extract_gallery_id(spec["url"])
-        if gid in ids_filter:
-            selected.append(spec)
-    missing = ids_filter - {extract_gallery_id(s["url"]) for s in selected}
-    if missing:
-        raise SystemExit(
-            f"Unknown gallery id(s) not in DEFAULT_GALLERIES: {', '.join(sorted(missing))}"
-        )
-    return selected
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Scrape PornPics galleries and capture External Album Context."
@@ -240,7 +179,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--meta-only",
         action="store_true",
+        default=True,
         help="Fetch HTML + write album context only (no plate downloads).",
+    )
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="HOLD: live plate downloads stay disabled until #15 prerequisites ship.",
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -252,15 +197,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     ids_filter = {str(x).strip() for x in args.ids} if args.ids else None
 
-    ref_mod = _load_ref_media_module()
-    if ref_mod is None and not args.meta_only:
+    if args.download:
         raise SystemExit(
-            f"Ref_Media scrape helper missing at {REF_MEDIA_SCRAPE}; "
-            "pass --meta-only or restore the helper script."
+            "Live gallery downloads are HOLD until #15 prerequisites ship. "
+            "Use --meta-only for metadata GETs."
         )
-    galleries = _select_galleries(ref_mod, ids_filter) if ref_mod else []
-    if not galleries and ids_filter:
-        # Allow ad-hoc ids even without DEFAULT_GALLERIES
+    galleries = []
+    if ids_filter:
         galleries = [
             {
                 "url": f"https://www.pornpics.com/galleries/{gid}/",
@@ -271,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             for gid in sorted(ids_filter)
         ]
     if not galleries:
-        raise SystemExit("No galleries selected.")
+        raise SystemExit("No galleries selected. Pass --ids for metadata-only fetches.")
 
     if args.dry_run:
         for spec in galleries:
@@ -283,33 +226,14 @@ def main(argv: list[str] | None = None) -> int:
     results: list[dict[str, Any]] = []
     for idx, spec in enumerate(galleries):
         if idx > 0:
-            time.sleep(random.uniform(*HTML_DELAY_RANGE))
-        url = str(spec["url"]).strip()
-        if args.meta_only or ref_mod is None:
-            meta = scrape_gallery_meta_only(
-                sess,
-                spec,
-                shoots_root=args.shoots_root,
-                pornpics_db=args.pornpics_db,
-                atlas_root=args.atlas_root,
-            )
-        else:
-            # Full plate scrape via Ref_Media helper, then enrich album context from a
-            # fresh HTML fetch already paid for inside scrape_gallery — re-parse meta.
-            meta = ref_mod.scrape_gallery(sess, spec, shoots_root=args.shoots_root)
-            html = html_after_plate_scrape(sess, url, meta)
-            gid = extract_gallery_id(url)
-            shoot_key = f"pornpics_{gid}"
-            meta_path = args.shoots_root / shoot_key / "scrape_meta.json"
-            meta = persist_album_context(
-                html=html,
-                gallery_url=url,
-                shoot_key=shoot_key,
-                pornpics_db=args.pornpics_db,
-                atlas_root=args.atlas_root,
-                meta_path=meta_path,
-                existing_meta=meta,
-            )
+            time.sleep(html_delay_seconds())
+        meta = scrape_gallery_meta_only(
+            sess,
+            spec,
+            shoots_root=args.shoots_root,
+            pornpics_db=args.pornpics_db,
+            atlas_root=args.atlas_root,
+        )
         results.append(meta)
         print(
             f"[{idx + 1}/{len(galleries)}] {meta.get('shoot_key')} "

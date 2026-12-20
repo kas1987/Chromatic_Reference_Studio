@@ -544,6 +544,8 @@ def backfill_album_context(
                 "categories": normalize_provenance_tags(list(parsed.categories)),
                 "tags": normalize_provenance_tags(list(parsed.tags)),
                 "external_tags": tags,
+                "rating_pct": parsed.rating_pct,
+                "views": parsed.views,
                 "performers": [
                     {
                         "display_name": p.display_name,
