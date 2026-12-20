@@ -42,6 +42,11 @@ def ingest_shoot_directory(
         raise ValueError(f"Invalid shoot key: {shoot_key!r}")
     ref_lib = (Path(ref_lib) if ref_lib is not None else default_ref_lib_root()).resolve()
     library_db = Path(library_db) if library_db is not None else ref_lib / "reference_library.db"
+    library_db = library_db.resolve()
+    if library_db.name.casefold() == "reference_shoots.db":
+        raise ValueError("Cannot ingest into the retired reference_shoots.db")
+    if not library_db.is_file():
+        raise FileNotFoundError(f"Reference Library database does not exist: {library_db}")
     shoot_rel = f"shoots/{shoot_key}"
     shoot_dir, _rel = validate_relative_path(shoot_rel, ref_lib)
     if shoot_dir != ref_lib / "shoots" / shoot_key or not shoot_dir.is_dir():
@@ -64,8 +69,6 @@ def ingest_shoot_directory(
     )
     if any(not is_path_under(plate, shoot_dir) for plate in plate_paths):
         raise ValueError(f"A plate path escapes the shoot directory: {shoot_rel}")
-    if not library_db.is_file():
-        raise FileNotFoundError(f"Reference Library database does not exist: {library_db}")
     conn = sqlite3.connect(str(library_db))
     try:
         conn.execute("PRAGMA journal_mode=WAL")

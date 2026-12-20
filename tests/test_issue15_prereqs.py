@@ -204,3 +204,14 @@ def test_ingest_writes_reference_library_not_reference_shoots(tmp_path: Path) ->
     Image.new("RGB", (32, 48), (1, 2, 3)).save(plate, format="JPEG")
     with pytest.raises(ValueError, match="different bytes"):
         ingest_shoot_directory(ref_lib=ref, library_db=db, shoot_key="pornpics_11111111")
+
+
+def test_ingest_rejects_explicit_retired_database(tmp_path: Path) -> None:
+    retired = tmp_path / "reference_shoots.db"
+    retired.write_bytes(b"retired database fixture")
+    before = retired.read_bytes()
+    with pytest.raises(ValueError, match="retired reference_shoots.db"):
+        ingest_shoot_directory(
+            ref_lib=tmp_path, library_db=retired, shoot_key="pornpics_11111111"
+        )
+    assert retired.read_bytes() == before
