@@ -49,11 +49,14 @@ def _make_clean_fixture_repo(root: Path) -> Path:
         ),
         encoding="utf-8",
     )
+    (root / "contracts").mkdir(exist_ok=True)
+    contract = REPO_ROOT / "contracts" / "plate_facets.json"
+    (root / "contracts" / contract.name).write_bytes(contract.read_bytes())
     return ref_lib
 
 
-def test_preflight_passes_on_repo() -> None:
-    report = run_all_checks(REPO_ROOT)
+def test_preflight_passes_on_repo(tmp_path: Path) -> None:
+    report = run_all_checks(REPO_ROOT, ref_lib_root=tmp_path)
     assert report["ok"] is True, report["errors"]
 
 
@@ -141,3 +144,90 @@ def test_preflight_catches_negative_fixtures(tmp_path: Path) -> None:
         run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["loopback_and_path_guard"]["ok"]
         is False
     )
+
+
+def test_preflight_plate_facets_contract_negative_cases(tmp_path: Path) -> None:
+    contracts_dir = tmp_path / "contracts"
+    contracts_dir.mkdir(parents=True)
+    ref_lib = tmp_path / "ref_lib"
+    ref_lib.mkdir()
+
+    valid = {
+        "facets": {
+            "cast": {"values": {"solo": "1", "partner": "2", "multi": "3+"}},
+            "actions": {"values": ["blowjob", "handjob"]},
+            "anatomy_fluid": {},
+            "camera_pose": {},
+            "scene_style": {},
+        },
+        "legacy_visual_act_migration": {"oral_penetration_penis": ["blowjob"]},
+    }
+    (contracts_dir / "plate_facets.json").write_text(json.dumps(valid), encoding="utf-8")
+    (ref_lib / "plate_facets.json").write_text(json.dumps(valid), encoding="utf-8")
+    assert run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["plate_facets_contract"]["ok"]
+
+    # 1. Invalid cast_tiers
+    bad_cast = json.loads(json.dumps(valid))
+    bad_cast["facets"]["cast"]["values"] = {"solo": "1"}
+    (contracts_dir / "plate_facets.json").write_text(json.dumps(bad_cast), encoding="utf-8")
+    assert (
+        not run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"][
+            "plate_facets_contract"
+        ]["ok"]
+    )
+
+    # 2. Unknown legacy migration action tag
+    bad_mig = json.loads(json.dumps(valid))
+    bad_mig["legacy_visual_act_migration"]["oral_penetration_penis"] = ["not_valid"]
+    (contracts_dir / "plate_facets.json").write_text(json.dumps(bad_mig), encoding="utf-8")
+    assert (
+        not run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"][
+            "plate_facets_contract"
+        ]["ok"]
+    )
+
+    # 3. Ref_Media divergence
+    (contracts_dir / "plate_facets.json").write_text(json.dumps(valid), encoding="utf-8")
+    (ref_lib / "plate_facets.json").write_text(json.dumps(bad_cast), encoding="utf-8")
+    assert (
+        not run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"][
+            "plate_facets_contract"
+        ]["ok"]
+    )
+
+    # 4. library.py fallback drift
+    (ref_lib / "plate_facets.json").write_text(json.dumps(valid), encoding="utf-8")
+    lib_dir = tmp_path / "src" / "reference_studio"
+    lib_dir.mkdir(parents=True)
+    (lib_dir / "library.py").write_text(
+        '_DEFAULT_CAST_TIERS = frozenset({"solo", "partner", "multi"})\n'
+        '_DEFAULT_ACTION_TAGS = frozenset({"blowjob"})\n',
+        encoding="utf-8",
+    )
+    assert (
+        not run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"][
+            "plate_facets_contract"
+        ]["ok"]
+    )
+
+
+def test_missing_and_malformed_facets_are_reported(tmp_path: Path) -> None:
+    from scripts.preflight import check_plate_facets_contract
+
+    fixture = tmp_path / "contracts" / "plate_facets.json"
+    fixture.parent.mkdir()
+    assert check_plate_facets_contract(tmp_path, ref_lib_root=tmp_path)
+    valid = json.loads((REPO_ROOT / "contracts" / fixture.name).read_text(encoding="utf8"))
+    valid["facets"]["actions"]["values"] = [{}]
+    for bad in ([], {"facets": {"actions": 42}}, valid):
+        fixture.write_text(json.dumps(bad), encoding="utf8")
+        assert check_plate_facets_contract(tmp_path, ref_lib_root=tmp_path)
+
+
+def test_adr_index_matches_decisions() -> None:
+    import re
+
+    directory = REPO_ROOT / "docs" / "adr"
+    index = (directory / "README.md").read_text(encoding="utf-8")
+    links = re.findall(r"\]\((\d{4}-[^)]+\.md)\)", index)
+    assert sorted(links) == sorted(p.name for p in directory.glob("[0-9][0-9][0-9][0-9]-*.md"))

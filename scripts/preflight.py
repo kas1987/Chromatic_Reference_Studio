@@ -8,6 +8,7 @@ Enforces locked write-side invariants without gating throwaway prototyping:
   5. review_tables_protected: no DROP TABLE or unscoped DELETE FROM on human-review tables.
   6. loopback_and_path_guard: :8199 server retains is_loopback_remote + validate_relative_path.
   7. agents_cursorrules_sync: AGENTS.md and .cursorrules stay mirrored when both exist.
+  8. plate_facets_contract: contracts/plate_facets.json is valid and synced to Ref_Media when present.
 """
 
 from __future__ import annotations
@@ -24,6 +25,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 _SKIP_DIRS = frozenset(
     {
         ".git",
+        ".scratch",
+        "_per_Gemini",
+        "_bmad",
+        "_bmad-output",
         ".venv",
         ".pytest_cache",
         ".ruff_cache",
@@ -63,13 +68,9 @@ _DELETE_REVIEW_TABLE_RE = re.compile(
 
 def _iter_repo_files(root: Path) -> list[Path]:
     out: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        rel_parts = path.relative_to(root).parts
-        if any(part in _SKIP_DIRS or part.startswith(".venv") for part in rel_parts):
-            continue
-        out.append(path)
+    for current, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".venv")]
+        out.extend(Path(current) / f for f in files if Path(f).suffix in _TEXT_SUFFIXES)
     return sorted(out)
 
 
@@ -254,15 +255,11 @@ def check_review_tables_protected(root: Path) -> list[str]:
                             f"{rel}:{node.lineno} forbidden unscoped DELETE FROM "
                             f"{match.group(1)} (must scope with WHERE)"
                         )
-            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                seg = ast.get_source_segment(text, node) or ""
-                if "reference_library.db" in seg:
-                    for sub in ast.walk(node):
-                        if _is_db_replace_call(sub, text):
-                            errors.append(
-                                f"{rel}:{sub.lineno} forbidden os.replace() on "
-                                "reference_library.db (use in-place WAL transaction)"
-                            )
+            elif _is_db_replace_call(node, text):
+                errors.append(
+                    f"{rel}:{node.lineno} forbidden os.replace() on "
+                    "reference_library.db or spatial_vault.db (use in-place WAL transaction)"
+                )
     return errors
 
 
@@ -312,6 +309,141 @@ def check_agents_cursorrules_sync(root: Path) -> list[str]:
     return []
 
 
+def _extract_frozenset_strings(py_file: Path, name: str) -> set[str] | None:
+    tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
+            tgt = stmt.targets[0]
+            if isinstance(tgt, ast.Name) and tgt.id == name:
+                val = stmt.value
+                if (
+                    isinstance(val, ast.Call)
+                    and isinstance(val.func, ast.Name)
+                    and val.func.id == "frozenset"
+                    and len(val.args) == 1
+                    and isinstance(val.args[0], (ast.Set, ast.List, ast.Tuple))
+                ):
+                    out: set[str] = set()
+                    for elt in val.args[0].elts:
+                        if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                            out.add(elt.value)
+                    return out
+    return None
+
+
+def check_plate_facets_contract(
+    root: Path, *, ref_lib_root: Path | None = None
+) -> list[str]:
+    """Verify contracts/plate_facets.json structure, library fallback parity, and Ref_Media sync."""
+    contract_path = root / "contracts" / "plate_facets.json"
+    if not contract_path.is_file():
+        return ["contracts/plate_facets.json is missing"]
+    try:
+        payload = json.loads(contract_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"contracts/plate_facets.json: invalid JSON ({exc})"]
+
+    errors: list[str] = []
+    facets = payload.get("facets") if isinstance(payload, dict) else None
+    required_facets = {"cast", "actions", "anatomy_fluid", "camera_pose", "scene_style"}
+    cast_keys: set[str] = set()
+    valid_actions: set[str] = set()
+    if not isinstance(facets, dict) or any(
+        not isinstance(facets.get(key), dict) for key in required_facets
+    ):
+        errors.append(
+            "contracts/plate_facets.json: facets must contain "
+            "{cast, actions, anatomy_fluid, camera_pose, scene_style}"
+        )
+    else:
+        cast_vals = (facets.get("cast") or {}).get("values")
+        if not isinstance(cast_vals, dict) or set(cast_vals.keys()) != {
+            "solo",
+            "partner",
+            "multi",
+        }:
+            errors.append(
+                "contracts/plate_facets.json: facets.cast.values must be {solo, partner, multi}"
+            )
+        else:
+            cast_keys = set(cast_vals.keys())
+        actions_vals = (facets.get("actions") or {}).get("values")
+        if (
+            not isinstance(actions_vals, list)
+            or not actions_vals
+            or any(not isinstance(a, str) or not a.strip() for a in actions_vals)
+            or len(set(actions_vals)) != len(actions_vals)
+        ):
+            errors.append("contracts/plate_facets.json: facets.actions.values must be a non-empty list")
+        else:
+            valid_actions = set(actions_vals)
+            mig = payload.get("legacy_visual_act_migration")
+            if not isinstance(mig, dict):
+                errors.append("legacy_visual_act_migration must be an object")
+            else:
+                for legacy_key, mapped in mig.items():
+                    if not isinstance(mapped, list) or any(
+                        not isinstance(t, str) or t not in valid_actions for t in mapped
+                    ):
+                        errors.append(
+                            f"contracts/plate_facets.json: legacy_visual_act_migration[{legacy_key!r}] contains unknown action tag"
+                        )
+
+    library_py = root / "src" / "reference_studio" / "library.py"
+    if library_py.is_file() and cast_keys and valid_actions:
+        try:
+            lib_cast = _extract_frozenset_strings(library_py, "_DEFAULT_CAST_TIERS")
+            lib_actions = _extract_frozenset_strings(library_py, "_DEFAULT_ACTION_TAGS")
+        except SyntaxError as exc:
+            return [f"src/reference_studio/library.py: {exc}"]
+        if lib_cast != cast_keys:
+            errors.append(
+                "src/reference_studio/library.py: _DEFAULT_CAST_TIERS diverged from contracts/plate_facets.json"
+            )
+        if lib_actions != valid_actions:
+            errors.append(
+                "src/reference_studio/library.py: _DEFAULT_ACTION_TAGS diverged from contracts/plate_facets.json"
+            )
+
+    lib_root = ref_lib_root or (
+        Path(os.environ["REFERENCE_LIBRARY_ROOT"])
+        if os.environ.get("REFERENCE_LIBRARY_ROOT")
+        else Path(root.resolve().anchor) / ".116_Ref_Media"
+    )
+    live_path = lib_root / "plate_facets.json"
+    if live_path.is_file():
+        try:
+            live_payload = json.loads(live_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"{live_path}: invalid JSON ({exc})")
+        else:
+            if live_payload != payload:
+                errors.append(f"contracts/plate_facets.json diverged from {live_path}")
+    return errors
+
+
+def check_spatial_vault_contract(root: Path) -> list[str]:
+    """Verify spatial_vault uses single-sourced CANONICAL_ACTS and WAL mode (ADR-0007)."""
+    schema_py = root / "src" / "reference_studio" / "spatial_vault" / "schema.py"
+    if not schema_py.is_file():
+        return []
+    errors: list[str] = []
+    text = schema_py.read_text(encoding="utf-8")
+    if "from reference_studio.acts import CANONICAL_ACTS" not in text:
+        errors.append(
+            "src/reference_studio/spatial_vault/schema.py: must import CANONICAL_ACTS from reference_studio.acts"
+        )
+    if "PRAGMA journal_mode = WAL" not in text:
+        errors.append(
+            "src/reference_studio/spatial_vault/schema.py: must enable PRAGMA journal_mode = WAL"
+        )
+    if "PRAGMA foreign_keys = ON" not in text:
+        errors.append(
+            "src/reference_studio/spatial_vault/schema.py: must enable PRAGMA foreign_keys = ON"
+        )
+    return errors
+
+
 def run_all_checks(
     root: Path | None = None, *, ref_lib_root: Path | None = None
 ) -> dict[str, Any]:
@@ -327,6 +459,10 @@ def run_all_checks(
         "review_tables_protected": check_review_tables_protected,
         "loopback_and_path_guard": check_loopback_and_path_guard,
         "agents_cursorrules_sync": check_agents_cursorrules_sync,
+        "plate_facets_contract": lambda r: check_plate_facets_contract(
+            r, ref_lib_root=ref_lib_root
+        ),
+        "spatial_vault_contract": check_spatial_vault_contract,
     }
     checks_out: dict[str, dict[str, Any]] = {}
     all_errors: list[str] = []
