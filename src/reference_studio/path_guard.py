@@ -14,6 +14,9 @@ _RESERVED_WINDOWS_NAMES = frozenset(
         "PRN",
         "AUX",
         "NUL",
+        "CONIN$",
+        "CONOUT$",
+        *(f"{prefix}{digit}" for prefix in ("COM", "LPT") for digit in "¹²³"),
         *(f"COM{i}" for i in range(1, 10)),
         *(f"LPT{i}" for i in range(1, 10)),
     }
@@ -23,6 +26,33 @@ _LOOPBACK_REMOTES = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhos
 
 class PathTraversalError(ValueError):
     """Raised when a requested relative path escapes or violates root containment."""
+
+
+def _unsafe_part(part: str) -> bool:
+    # Win32 accepts alternate data streams, drive-relative paths, and device
+    # aliases even below a seemingly safe parent directory.
+    stem = part.split(".", 1)[0].rstrip().upper()
+    return (
+        not part
+        or part.endswith((" ", "."))
+        or stem in _RESERVED_WINDOWS_NAMES
+        or any(ord(c) < 32 or c in '<>:"|?*' for c in part)
+    )
+
+
+def safe_child(root: Path, name: str) -> Path:
+    """Resolve a single identifier, never a nested path or a linked alias."""
+    if not isinstance(name, str) or _unsafe_part(name) or "/" in name or "\\" in name:
+        raise PathTraversalError(f"Unsafe name: {name!r}")
+    return safe_output_path(root, name)
+
+
+def safe_output_path(root: Path, rel_path: str) -> Path:
+    """Reject aliases even when a link redirects a write elsewhere inside root."""
+    path = safe_resolve_under(root, rel_path)
+    if path != root.resolve() / rel_path.replace("\\", "/"):
+        raise PathTraversalError(f"Redirected path: {rel_path!r}")
+    return path
 
 
 def rel_is_rooted(rel_path: str) -> bool:
@@ -41,8 +71,7 @@ def rel_is_rooted(rel_path: str) -> bool:
     for part in parts:
         if part in (".", ".."):
             return False
-        stem = part.split(".", 1)[0].upper()
-        if stem in _RESERVED_WINDOWS_NAMES:
+        if _unsafe_part(part):
             return False
     return True
 
@@ -76,9 +105,8 @@ def validate_relative_path(raw: str, base_dir: Path) -> tuple[Path, str]:
             continue
         if part == "..":
             raise PathTraversalError(f"Parent traversal rejected: {raw!r}")
-        stem = part.split(".", 1)[0].upper()
-        if stem in _RESERVED_WINDOWS_NAMES:
-            raise PathTraversalError(f"Reserved device name rejected: {raw!r}")
+        if _unsafe_part(part):
+            raise PathTraversalError(f"Unsafe path component: {raw!r}")
         clean_parts.append(part)
 
     if not clean_parts:
@@ -124,7 +152,7 @@ def normalize_relative_posix(raw: str | None) -> str:
         return ""
     if "\x00" in text:
         raise PathTraversalError("Null byte in path")
-    if _DRIVE_PREFIX_RE.match(text):
+    if text.startswith(("/", "\\")) or _DRIVE_PREFIX_RE.match(text):
         raise PathTraversalError(f"Absolute path rejected: {raw!r}")
     parts = [p for p in re.split(r"[\\/]+", text) if p and p != "."]
     if not parts:
@@ -132,8 +160,6 @@ def normalize_relative_posix(raw: str | None) -> str:
     for part in parts:
         if part == "..":
             raise PathTraversalError(f"Parent traversal rejected: {raw!r}")
-        stem = part.split(".", 1)[0].upper()
-        if stem in _RESERVED_WINDOWS_NAMES:
-            raise PathTraversalError(f"Reserved device name rejected: {raw!r}")
+        if _unsafe_part(part):
+            raise PathTraversalError(f"Unsafe path component: {raw!r}")
     return "/".join(parts)
-

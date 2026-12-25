@@ -18,6 +18,12 @@ node_modules/
 Thumbs.db
 
 # Local DB / Scratch / Temp
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
 *.sqlite-wal
 *.sqlite-shm
 .scratch/
@@ -57,6 +63,10 @@ tmp/
 *.pt
 *.pth
 *.onnx
+*.bin
+*.glb
+*.npz
+.codex/
 **/preview-shots/
 
 # Scraped / harvested third-party taxonomy data stays local
@@ -87,4 +97,3 @@ _per_Gemini/
 _bmad/
 _bmad-output/
 skills-lock.json
-

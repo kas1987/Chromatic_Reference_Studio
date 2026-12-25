@@ -299,6 +299,12 @@ def test_build_sidecars_batch_and_cli_fill_sidecars(
     assert rc_blocked == 1
     assert "blocked" in capsys.readouterr().err.lower()
 
+    # The shared interpreter may have optional model packages installed.
+    def no_native(*args):
+        pytest.fail("CPU fallback must not initialize native models")
+
+    monkeypatch.setattr("reference_studio.act_depth.SidecarExtractorSession._run_da3", no_native)
+    monkeypatch.setattr("reference_studio.act_depth.SidecarExtractorSession._ensure_aux", no_native)
     # Router allows comfy and fills remaining missing s_two plate via CPU fallback
     monkeypatch.setattr(
         "urllib.request.urlopen",
@@ -308,6 +314,7 @@ def test_build_sidecars_batch_and_cli_fill_sidecars(
     assert rc_ok == 0
     fill_json = json.loads(capsys.readouterr().out)
     assert fill_json["made"] == 1
+    assert fill_json["extractor"] == "dog_fallback"
     assert fill_json["router_status"]["holder"] == "comfy"
     assert (ref_lib / "prototypes" / "act_depth_review" / "depth_fill_report.json").is_file()
 

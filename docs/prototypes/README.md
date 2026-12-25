@@ -25,7 +25,7 @@ Copy `D:\.116_Ref_Media\prototypes\_templates\BRIEF.md` into `D:\.116_Ref_Media\
 
 ### 2. Run & Produce Inspectable Evidence
 
-- Store raw artifacts in `D:\.116_Ref_Media\prototypes\<exp_id>\` using `D:\.116_Ref_Media\...` paths (never stale `D:\.000_AI_Studio_Lib` paths).
+- Store raw artifacts in `D:\.116_Ref_Media\prototypes\<exp_id>\` using `D:\.116_Ref_Media\...` paths (never stale `D:\.122_Studio_Lib` paths).
 - Emit machine-readable outputs (`metrics.json`, `.jsonl`) with provenance (`written_by`, `source_evidence`, `confidence_tier`, `supersedes_id`) and, for visual tasks, a compact contact sheet or `review.html` so human visual inspection is fast.
 
 ### 3. Close the Run with a `VERDICT.md`

@@ -984,9 +984,11 @@ def test_backfill_defaults_follow_shared_library_root(
     assert backfill_mod.default_album_backfill_state() == (
         ROOT / "data" / "pornpics" / "album_backfill_state.json"
     ).resolve()
-    assert not str(backfill_mod.default_pornpics_db()).startswith(
-        r"D:\.115_Chromatic_Reference_Studio"
-    )
+    # Simulate a moved checkout even when pytest is running at the original path.
+    checkout = tmp_path / "other-clone"
+    monkeypatch.setattr(backfill_mod, "_repo_root", lambda: checkout)
+    expected_db = checkout / "data" / "pornpics" / "pornpics_tags.db"
+    assert backfill_mod.default_pornpics_db() == expected_db
 
     script = _load_script(
         "backfill_pornpics_album_context_defaults",
@@ -1002,7 +1004,9 @@ def test_backfill_defaults_follow_shared_library_root(
     monkeypatch.setattr(script, "discover_pornpics_targets", fake_discover)
     assert script.main(["--dry-run"]) == 0
     assert seen["ref_lib"].resolve() == tmp_path.resolve()
-    assert r"D:\.115_Chromatic_Reference_Studio" not in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"library_db={tmp_path / 'reference_library.db'}" in output
+    assert f"pornpics_db={expected_db}" in output
 
 
 def test_full_scrape_delays_before_second_gallery_fetch(tmp_path: Path) -> None:

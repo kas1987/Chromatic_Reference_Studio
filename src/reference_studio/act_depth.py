@@ -46,7 +46,13 @@ from .organize import (
     map_relative_paths,
     outline_relative_path,
 )
-from .path_guard import PathTraversalError, is_loopback_remote, validate_relative_path
+from .path_guard import (
+    PathTraversalError,
+    is_loopback_remote,
+    safe_child,
+    safe_output_path,
+    validate_relative_path,
+)
 from .route_helpers import (
     ALLOWED_IMAGE_EXTENSIONS,
     already_registered,
@@ -74,7 +80,7 @@ def _default_comfy_art_root() -> Path:
     if env_root:
         return Path(env_root).expanduser().resolve()
     anchor = Path(__file__).resolve().anchor or "D:\\"
-    return (Path(anchor) / ".000_AI" / "ComfyUI-Art").resolve()
+    return (Path(anchor) / ".000_CUI" / "ComfyUI-Art").resolve()
 
 
 class GpuTurnBlockedError(RuntimeError):
@@ -174,7 +180,7 @@ def find_existing_maps(root: Path, plate_rel: str | Path) -> tuple[str, str]:
         if subdir and not subdir.startswith("shoots/"):
             candidates.append(_join_map_rel(kind, "", key))
         for expected_rel in candidates:
-            expected = root / expected_rel
+            expected = safe_output_path(root, expected_rel)
             if expected.is_file():
                 return expected_rel
             base = expected.with_suffix("")
@@ -212,7 +218,7 @@ def _load_arc_lanes(
     storyboard_root: Path | None = None,
 ) -> tuple[list[str], str, list[str]]:
     root = storyboard_root or _default_storyboard_root()
-    arc_path = root / "arcs" / f"{shoot_key}.json"
+    arc_path = safe_output_path(root, f"arcs/{shoot_key}.json")
     if not arc_path.is_file():
         return [], "", []
     try:
@@ -231,7 +237,7 @@ def _load_storyboard_beats(
     storyboard_root: Path | None = None,
 ) -> dict[str, dict[str, str]]:
     root = storyboard_root or _default_storyboard_root()
-    sb = root / shoot_key / "storyboard_shots.json"
+    sb = safe_output_path(root, f"{shoot_key}/storyboard_shots.json")
     if not sb.is_file():
         return {}
     try:
@@ -260,11 +266,11 @@ def load_shoot_plates(
 ) -> list[PlateRecord]:
     """Load shoot plates from `reference_library.db` and resolve map paths on disk."""
     base = Path(library_root).resolve()
-    db_path = base / "reference_library.db"
+    db_path = safe_output_path(base, "reference_library.db")
     if not db_path.is_file():
         raise FileNotFoundError(f"reference_library.db missing: {db_path}")
 
-    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
+    conn = sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     try:
         sql = "SELECT * FROM shoot_plates"
@@ -285,6 +291,8 @@ def load_shoot_plates(
         plate_rel = str(row["plate_file"] or "").replace("\\", "/")
         if not plate_rel:
             continue
+        safe_child(base, shoot_key)
+        safe_output_path(base, plate_rel)
         stem = Path(plate_rel).stem
         if shoot_key not in beat_index:
             beat_index[shoot_key] = _load_storyboard_beats(
@@ -302,7 +310,7 @@ def load_shoot_plates(
             depth_rel = depth_disk
         if not outline_rel:
             outline_candidate = outline_relative_path(plate_rel)
-            if (base / outline_candidate).is_file():
+            if safe_output_path(base, outline_candidate).is_file():
                 outline_rel = outline_candidate
 
         try:
@@ -373,7 +381,7 @@ def score_plate_maps(
         )
 
     depth_rel = record.paths.get("depth", "")
-    depth_path = base / depth_rel if depth_rel else None
+    depth_path = safe_output_path(base, depth_rel) if depth_rel else None
     depth_gray = _read_gray(depth_path) if depth_path else None
     if depth_gray is None:
         if "missing_depth" not in record.flags:
@@ -394,7 +402,7 @@ def score_plate_maps(
         }
 
     outline_rel = record.paths.get("outline", "")
-    outline_path = base / outline_rel if outline_rel else None
+    outline_path = safe_output_path(base, outline_rel) if outline_rel else None
     outline_gray = _read_gray(outline_path) if outline_path else None
     if outline_gray is None:
         if "missing_outline" not in record.flags:
@@ -924,11 +932,13 @@ class SidecarExtractorSession:
         preprocessor_fn: Callable[[Image.Image], Any] | None = None,
         status_url: str | None = None,
         allow_offline_router: bool = False,
+        enable_native: bool = False,
     ) -> None:
         self.preprocessor_fn = preprocessor_fn
         self.status_url = status_url
         self.allow_offline_router = allow_offline_router
         self._gpu_checked = False
+        self.enable_native = enable_native
         self._da3_initialized = False
         self._da3_model: Any | None = None
         self._da3_nodes: Any | None = None
@@ -943,10 +953,11 @@ class SidecarExtractorSession:
     def _ensure_gpu_turn(self) -> None:
         if self._gpu_checked:
             return
-        check_router_status(
+        status = check_router_status(
             self.status_url,
             allow_unreachable=self.allow_offline_router,
         )
+        self.enable_native = self.enable_native and status.get("reachable", False)
         self._gpu_checked = True
 
     def _ensure_da3(self) -> None:
@@ -1081,14 +1092,17 @@ class SidecarExtractorSession:
 
         self._ensure_gpu_turn()
 
-        da3_depth = self._run_da3(src_img)
-        self._ensure_aux()
-        aux_pose, self._dw_instance = self._run_cached_aux(self._dw_cls, self._dw_instance, src_img)
-        aux_depth: Image.Image | None = None
-        if da3_depth is None:
-            aux_depth, self._depth_instance = self._run_cached_aux(
-                self._depth_cls, self._depth_instance, src_img
+        da3_depth = aux_pose = aux_depth = None
+        if self.enable_native:
+            da3_depth = self._run_da3(src_img)
+            self._ensure_aux()
+            aux_pose, self._dw_instance = self._run_cached_aux(
+                self._dw_cls, self._dw_instance, src_img
             )
+            if da3_depth is None:
+                aux_depth, self._depth_instance = self._run_cached_aux(
+                    self._depth_cls, self._depth_instance, src_img
+                )
 
         pose_img = aux_pose if aux_pose is not None else generate_outline_image(src_img, size=512)
         if da3_depth is not None:
@@ -1139,13 +1153,14 @@ def build_sidecars_batch(
     skipped = 0
     failed = 0
     extractor = ""
+    errors: list[dict[str, str]] = []
     items: list[dict[str, str]] = []
 
     for plate in plates:
         rel_posix = plate.resolve().relative_to(base).as_posix()
         pose_rel, depth_rel = map_relative_paths(rel_posix)
-        pose_dest = base / pose_rel
-        depth_dest = base / depth_rel
+        pose_dest = safe_output_path(base, pose_rel)
+        depth_dest = safe_output_path(base, depth_rel)
         if pose_dest.is_file() and depth_dest.is_file():
             skipped += 1
             continue
@@ -1157,6 +1172,7 @@ def build_sidecars_batch(
             raise
         except Exception as exc:
             failed += 1
+            errors.append({"plate": rel_posix, "error": str(exc)})
             if on_progress is not None:
                 on_progress(made, f"fail:{exc}", rel_posix)
             continue
@@ -1170,6 +1186,7 @@ def build_sidecars_batch(
         "made": made,
         "skipped": skipped,
         "failed": failed,
+        "errors": errors,
         "extractor": extractor,
         "items": items,
     }
@@ -1253,13 +1270,14 @@ def fill_act_depth_sidecars(
     limit: int = 0,
     status_url: str | None = None,
     allow_offline_router: bool = False,
+    enable_native: bool = False,
     preprocessor_fn: Callable[[Image.Image], Any] | None = None,
     on_progress: Callable[[int, str, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Verify GPU turn via Chromatic_Router and fill missing pose/depth sidecars."""
+    """Fill sidecars on CPU unless native extraction is explicitly requested."""
     base = Path(library_root).resolve() if library_root is not None else default_ref_lib_root()
     comfy_root = _default_comfy_art_root()
-    if comfy_root.is_dir() and str(comfy_root) not in sys.path:
+    if enable_native and comfy_root.is_dir() and str(comfy_root) not in sys.path:
         sys.path.insert(0, str(comfy_root))
 
     router_status = (
@@ -1272,14 +1290,17 @@ def fill_act_depth_sidecars(
         base,
         plates,
         limit=limit,
-        preprocessor_fn=preprocessor_fn,
-        status_url=status_url,
-        allow_offline_router=allow_offline_router,
+        session=SidecarExtractorSession(
+            preprocessor_fn=preprocessor_fn,
+            status_url=status_url,
+            allow_offline_router=allow_offline_router,
+            enable_native=enable_native and router_status.get("reachable", False),
+        ),
         on_progress=on_progress,
     )
     report["queued_plates"] = len(plates)
     report["router_status"] = router_status
-    out_path = base / "prototypes" / "act_depth_review" / "depth_fill_report.json"
+    out_path = safe_output_path(base, "prototypes/act_depth_review/depth_fill_report.json")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
@@ -1535,13 +1556,14 @@ def cli_main(argv: list[str] | None = None) -> int:
                 args.root,
                 limit=args.limit,
                 status_url=args.router_url,
+                enable_native=args.use_comfy_venv,
                 allow_offline_router=bool(args.allow_offline_router),
             )
         except GpuTurnBlockedError as exc:
             print(json.dumps({"error": str(exc), "status": exc.status}), file=sys.stderr)
             return 1
         print(json.dumps(report, indent=2, ensure_ascii=False))
-        return 0
+        return 1 if report["failed"] else 0
 
     parser.print_help()
     return 2

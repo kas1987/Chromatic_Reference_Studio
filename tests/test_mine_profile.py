@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from reference_studio import mine_profile
@@ -101,3 +102,8 @@ def test_ambiguous_and_empty_lines_stay_waiting(tmp_path: Path) -> None:
     assert hand_record["fine_act"] == "hand_stimulation"
     assert hand_record["act_group"] == "hands_and_feet"
     assert hand_record["framing"] == "from side"
+
+@pytest.mark.parametrize("name", ["../other", "nested/slug", "D:alt", "test:ads", "NUL.txt"])
+def test_profile_plan_is_confined_to_one_folder(tmp_path: Path, name: str) -> None:
+    with pytest.raises(ValueError):
+        mine_profile.build_mine_plan(name, atlas_root=tmp_path, visual_acts={})

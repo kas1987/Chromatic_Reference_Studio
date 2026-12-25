@@ -15,6 +15,7 @@ from typing import Any
 
 from .acts import CANONICAL_ACTS, normalize_act_bucket
 from .audit import _resolve_atlas_root
+from .path_guard import safe_child, safe_output_path
 from .profile_filing import IMAGE_EXTS, LANE_REVIEW, STAGE_REL, _atomic_write_json
 
 SHOT_WORDS = ("close-up", "upper body", "full body")
@@ -37,7 +38,7 @@ def default_crosswalk_path() -> Path:
     anchor = Path(__file__).resolve().anchor or "D:\\"
     return (
         Path(anchor)
-        / ".000_AI"
+        / ".102_Chromatic_Tele"
         / ".70_NSFW_Pipeline"
         / ".01_Taxonomy"
         / "contracts"
@@ -88,10 +89,14 @@ def framing_from_tokens(tokens: list[str]) -> str:
 
 
 def _lane_txts(profile_dir: Path, stem: str) -> list[Path]:
-    root = profile_dir / LANE_REVIEW
+    root = safe_output_path(profile_dir, LANE_REVIEW.as_posix())
     if not root.is_dir():
         return []
-    return sorted(path for path in root.rglob(f"{stem}.txt") if path.is_file())
+    return sorted(
+        safe_output_path(root, path.relative_to(root).as_posix())
+        for path in root.rglob("*.txt")
+        if path.stem == stem and path.is_file()
+    )
 
 
 def _plate_json_path(image_path: Path) -> Path:
@@ -104,8 +109,8 @@ def build_mine_plan(
     atlas_root: Path,
     visual_acts: dict[str, list[str]],
 ) -> list[MineItem]:
-    profile_dir = atlas_root / profile_slug
-    stage_root = profile_dir / STAGE_REL
+    profile_dir = safe_child(atlas_root, profile_slug)
+    stage_root = safe_output_path(profile_dir, STAGE_REL.as_posix())
     if not stage_root.is_dir():
         return []
     planned: list[MineItem] = []
@@ -116,6 +121,7 @@ def build_mine_plan(
     )
     for image_path in images:
         rel = image_path.relative_to(profile_dir).as_posix()
+        safe_output_path(profile_dir, rel)
         txts = _lane_txts(profile_dir, image_path.stem)
         if not txts:
             planned.append(MineItem(rel_path=rel, status="waiting", reason="no comma line"))
@@ -182,7 +188,7 @@ def mine_profile(
     eff_atlas = atlas_root if atlas_root is not None else _resolve_atlas_root()
     if eff_atlas is None or not eff_atlas.is_dir():
         raise FileNotFoundError("Atlas profiles root not found")
-    profile_dir = eff_atlas / slug
+    profile_dir = safe_child(eff_atlas, slug)
     if not profile_dir.is_dir():
         raise FileNotFoundError(f"Profile not found: {profile_dir}")
     crosswalk = crosswalk_path if crosswalk_path is not None else default_crosswalk_path()
@@ -194,8 +200,8 @@ def mine_profile(
         for item in plan:
             if item.status != "pending":
                 continue
-            image_path = profile_dir / Path(item.rel_path)
-            _atomic_write_json(_plate_json_path(image_path), _record(item))
+            record = _plate_json_path(Path(item.rel_path))
+            _atomic_write_json(safe_output_path(profile_dir, record.as_posix()), _record(item))
             written += 1
     return {
         "mode": "apply" if apply else "dry_run",

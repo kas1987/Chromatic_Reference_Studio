@@ -59,8 +59,8 @@ def _has_nonempty_lane_review(entry: Path) -> bool:
 
 
 def _load_default_atlas_profiles(atlas_root: Path | None = None) -> list[tuple[str, str]]:
-    root = atlas_root if (atlas_root is not None and atlas_root.is_dir()) else _resolve_atlas_root()
-    if root is None:
+    root = atlas_root if atlas_root is not None else _resolve_atlas_root()
+    if root is None or not root.is_dir():
         return []
     profiles: list[tuple[str, str]] = []
     for entry in sorted(root.iterdir(), key=lambda p: p.name.lower()):
@@ -87,7 +87,7 @@ def _load_default_lora_entries(loras_root: Path | None = None) -> list[tuple[str
     root = loras_root
     if root is None:
         anchor = Path(__file__).resolve().anchor or "D:\\"
-        cand = Path(anchor) / ".000_AI" / "Models" / "loras"
+        cand = Path(anchor) / ".000_CUI" / "Models" / "loras"
         if cand.is_dir():
             root = cand
     if root is None or not root.is_dir():

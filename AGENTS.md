@@ -1,6 +1,6 @@
 # Chromatic_Reference_Studio — Agent Constitution
 
-- **Surface:** `D:\.115_Chromatic_Reference_Studio` (`:8199` Depth Tagger, Act-Depth Review, Reference Library curation/triage). D:\ stack: [`D:\.000_AI\docs\AGENT_SURFACE.md`](../.000_AI/docs/AGENT_SURFACE.md); GPU mutex: `E:\.000_Repos\Chromatic_Router`.
+- **Surface:** `D:\.115_Chromatic_Reference_Studio` (`:8199` Depth Tagger, Act-Depth Review, Reference Library curation/triage). D:\ stack: [`D:\.000_CUI\docs\AGENT_SURFACE.md`](../.000_CUI/docs/AGENT_SURFACE.md); GPU mutex: `E:\.000_Repos\Chromatic_Router`.
 - **Boundary (`ADR-0001`/`0002`):** Exclusive read/write owner of `reference_library.db`, `canonical_acts.json`, and `:8199` curation UIs. Sibling `D:\.110_Chromatic_Nodes` is read-only (`?mode=ro`, zero pip dep); keep 7 `CANONICAL_ACTS` single-sourced across both. Never import ComfyUI modules or register Comfy nodes in `src/reference_studio/`.
 
 ## Hard Rules
@@ -23,3 +23,4 @@
 - **D:\ Stack & Mutex:** [`C:\Users\kas41\docs\D_STACK_AGENT_SURFACE.md`](file:///C:/Users/kas41/docs/D_STACK_AGENT_SURFACE.md) — run `python -m chromatic_router status` before ComfyUI (`:8188`), LM Studio, or Ollama workloads.
 - **Parallel Agents:** Main checkout = Cursor; parallel/headless work = sibling `.wt/<repo>/<name>` worktree; handoffs → `D:\.000_Studio_Brain\00-Inbox\`.
 - **This Repo's Boundary:** Sole R/W owner of `D:\.116_Ref_Media\reference_library.db`, `canonical_acts.json`, and `:8199`; never import ComfyUI modules.
+- **Watermark catalog:** Studio templates and shoot consistency live in `D:\.000_CUI\.80_DBs\watermarks\watermark_catalog.db`. Scan `D:\.116_Ref_Media\shoots` with Atlas `scripts/watermark_readiness.py catalog-scan`. Do not store that catalog in `reference_library.db`. Notes: `D:\.000_CUI\docs\WATERMARK_CATALOG.md`.
