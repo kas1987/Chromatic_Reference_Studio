@@ -299,12 +299,6 @@ def test_build_sidecars_batch_and_cli_fill_sidecars(
     assert rc_blocked == 1
     assert "blocked" in capsys.readouterr().err.lower()
 
-    # The shared interpreter may have optional model packages installed.
-    def no_native(*args):
-        pytest.fail("CPU fallback must not initialize native models")
-
-    monkeypatch.setattr("reference_studio.act_depth.SidecarExtractorSession._run_da3", no_native)
-    monkeypatch.setattr("reference_studio.act_depth.SidecarExtractorSession._ensure_aux", no_native)
     # Router allows comfy and fills remaining missing s_two plate via CPU fallback
     monkeypatch.setattr(
         "urllib.request.urlopen",
@@ -325,6 +319,14 @@ def test_build_sidecars_batch_and_cli_fill_sidecars(
     )
     direct = fill_act_depth_sidecars(ref_lib, limit=1)
     assert direct["skipped"] >= 1
+
+    rc_native = cli_main(["fill-sidecars", "--root", str(ref_lib), "--use-comfy-venv"])
+    assert rc_native == 1
+    native_err = capsys.readouterr().err.lower()
+    assert "comfyui" in native_err
+    assert "external" in native_err
+    with pytest.raises(RuntimeError, match="external ComfyUI"):
+        fill_act_depth_sidecars(ref_lib, enable_native=True)
 
 
 def test_numpy_import_independent_of_opencv(monkeypatch: pytest.MonkeyPatch) -> None:

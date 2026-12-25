@@ -97,6 +97,30 @@ def test_preflight_catches_negative_fixtures(tmp_path: Path) -> None:
         run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["no_comfyui_pack_leak"]["ok"]
         is False
     )
+    leak_py.write_text(
+        'import importlib\nimportlib.import_module("comfy_extras.nodes_depth_anything_3")\n',
+        encoding="utf-8",
+    )
+    assert (
+        run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["no_comfyui_pack_leak"]["ok"]
+        is False
+    )
+    leak_py.write_text(
+        'from importlib import import_module\nimport_module("folder_paths")\n',
+        encoding="utf-8",
+    )
+    assert (
+        run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["no_comfyui_pack_leak"]["ok"]
+        is False
+    )
+    leak_py.write_text(
+        'import importlib\nimportlib.import_module("comfyui_controlnet_aux")\n',
+        encoding="utf-8",
+    )
+    assert (
+        run_all_checks(tmp_path, ref_lib_root=ref_lib)["checks"]["no_comfyui_pack_leak"]["ok"]
+        is False
+    )
     leak_py.unlink()
 
     # 5. Review table wipe (DROP TABLE, multiline unscoped DELETE FROM, os.replace on ref DB)

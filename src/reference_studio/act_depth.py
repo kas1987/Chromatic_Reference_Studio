@@ -10,7 +10,6 @@ import json
 import os
 import sqlite3
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
@@ -73,14 +72,6 @@ def _default_storyboard_root() -> Path:
     if env_root:
         return Path(env_root).expanduser().resolve()
     return (Path(__file__).resolve().parents[2] / "data" / "storyboards").resolve()
-
-
-def _default_comfy_art_root() -> Path:
-    env_root = os.environ.get("COMFY_ART_ROOT", "").strip()
-    if env_root:
-        return Path(env_root).expanduser().resolve()
-    anchor = Path(__file__).resolve().anchor or "D:\\"
-    return (Path(anchor) / ".000_CUI" / "ComfyUI-Art").resolve()
 
 
 class GpuTurnBlockedError(RuntimeError):
@@ -901,30 +892,15 @@ def _to_comfy_image_tensor(image: Image.Image) -> Any:
     return torch_mod.from_numpy(arr).unsqueeze(0)
 
 
-def _pick_da3_model_name(candidates: Any) -> str | None:
-    if not candidates:
-        return None
-    da3_names = [str(name) for name in candidates if "depth_anything_3" in str(name).lower()]
-    if not da3_names:
-        return None
-    for preferred in ("mono_large", "large", "base", "small"):
-        for name in da3_names:
-            if preferred in name.lower():
-                return name
-    return da3_names[0]
-
-
-def _import_aux_module() -> Any | None:
-    for mod_name in ("comfyui_controlnet_aux", "custom_nodes.comfyui_controlnet_aux"):
-        try:
-            return importlib.import_module(mod_name)
-        except ImportError:
-            continue
-    return None
+_COMFY_NATIVE_DISABLED = (
+    "In-process ComfyUI extraction is disabled in reference_studio. "
+    "Omit --use-comfy-venv to keep the CPU fallback, or extract pose/depth "
+    "in an external ComfyUI process and import the sidecar PNGs."
+)
 
 
 class SidecarExtractorSession:
-    """Reusable sidecar extractor supporting DA3/DWpose in ComfyUI-Art or custom callables."""
+    """Reusable sidecar extractor with CPU fallback or custom callables."""
 
     def __init__(
         self,
@@ -939,120 +915,17 @@ class SidecarExtractorSession:
         self.allow_offline_router = allow_offline_router
         self._gpu_checked = False
         self.enable_native = enable_native
-        self._da3_initialized = False
-        self._da3_model: Any | None = None
-        self._da3_nodes: Any | None = None
-        self._da3_preprocess: Any | None = None
-        self._torch: Any | None = None
-        self._aux_initialized = False
-        self._dw_cls: Any | None = None
-        self._dw_instance: Any | None = None
-        self._depth_cls: Any | None = None
-        self._depth_instance: Any | None = None
 
     def _ensure_gpu_turn(self) -> None:
         if self._gpu_checked:
             return
-        status = check_router_status(
+        check_router_status(
             self.status_url,
             allow_unreachable=self.allow_offline_router,
         )
-        self.enable_native = self.enable_native and status.get("reachable", False)
         self._gpu_checked = True
-
-    def _ensure_da3(self) -> None:
-        if self._da3_initialized:
-            return
-        self._da3_initialized = True
-        try:
-            folder_paths = importlib.import_module("folder_paths")
-            da3_preprocess = importlib.import_module("comfy.ldm.depth_anything_3.preprocess")
-            nodes_da3 = importlib.import_module("comfy_extras.nodes_depth_anything_3")
-            torch_mod = importlib.import_module("torch")
-        except ImportError:
-            return
-
-        try:
-            model_name = _pick_da3_model_name(folder_paths.get_filename_list("geometry_estimation"))
-            if model_name is None:
-                return
-            loaded = nodes_da3.LoadDA3Model.execute(model_name, "default")
-            unwrapped = getattr(loaded, "result", loaded)
-            model = unwrapped[0] if isinstance(unwrapped, (tuple, list)) else unwrapped
-            self._da3_model = model
-            self._da3_nodes = nodes_da3
-            self._da3_preprocess = da3_preprocess
-            self._torch = torch_mod
-        except Exception:
-            self._da3_model = None
-
-    def _run_da3(self, image: Image.Image) -> Image.Image | None:
-        self._ensure_da3()
-        if self._da3_model is None or self._da3_nodes is None or self._da3_preprocess is None:
-            return None
-        try:
-            img_tensor = _to_comfy_image_tensor(image)
-            depth, _confidence, sky = self._da3_nodes._run_da3(
-                self._da3_model, img_tensor, process_res=504
-            )
-            sky_0 = sky[0] if sky is not None else None
-            norm = self._da3_preprocess.normalize_depth_v2_style(depth[0], sky_0)
-            if self._torch is None or not isinstance(norm, self._torch.Tensor):
-                return None
-            arr = (norm.detach().float().clamp(0.0, 1.0).cpu().numpy() * 255.0).astype(np.uint8)
-            return Image.fromarray(arr, mode="L")
-        except Exception:
-            return None
-
-    def _ensure_aux(self) -> None:
-        if self._aux_initialized:
-            return
-        self._aux_initialized = True
-        aux_mod = _import_aux_module()
-        if aux_mod is None:
-            return
-        mappings = getattr(aux_mod, "NODE_CLASS_MAPPINGS", None)
-        if not isinstance(mappings, dict):
-            mappings = {}
-        self._dw_cls = getattr(aux_mod, "DWPreprocessor", None) or mappings.get("DWPreprocessor")
-        self._depth_cls = (
-            getattr(aux_mod, "DepthAnythingV2", None)
-            or getattr(aux_mod, "DepthAnythingV2Preprocessor", None)
-            or mappings.get("DepthAnythingV2Preprocessor")
-        )
-
-    def _run_cached_aux(
-        self, cls_obj: Any, cached_instance: Any | None, image: Image.Image
-    ) -> tuple[Image.Image | None, Any | None]:
-        if cls_obj is None:
-            return None, cached_instance
-        try:
-            instance = cached_instance
-            if instance is None:
-                instance = cls_obj() if callable(cls_obj) else cls_obj
-            fn_name = getattr(cls_obj, "FUNCTION", None) or getattr(instance, "FUNCTION", None)
-            is_comfy_node = hasattr(cls_obj, "INPUT_TYPES") or hasattr(instance, "INPUT_TYPES")
-            arg: Any = _to_comfy_image_tensor(image) if is_comfy_node else image
-
-            if isinstance(fn_name, str) and hasattr(instance, fn_name):
-                method = getattr(instance, fn_name)
-                out = method(image=arg) if is_comfy_node else method(arg)
-            elif hasattr(instance, "execute") and callable(instance.execute):
-                out = instance.execute(arg)
-            elif callable(instance):
-                out = instance(arg)
-            else:
-                return None, instance
-
-            if isinstance(out, dict) and "result" in out:
-                out = out["result"]
-            if isinstance(out, tuple) and out:
-                out = out[0]
-            if out is None:
-                return None, instance
-            return _coerce_pil_image(out), instance
-        except Exception:
-            return None, cached_instance
+        if self.enable_native:
+            raise RuntimeError(_COMFY_NATIVE_DISABLED)
 
     def extract(
         self,
@@ -1092,34 +965,9 @@ class SidecarExtractorSession:
 
         self._ensure_gpu_turn()
 
-        da3_depth = aux_pose = aux_depth = None
-        if self.enable_native:
-            da3_depth = self._run_da3(src_img)
-            self._ensure_aux()
-            aux_pose, self._dw_instance = self._run_cached_aux(
-                self._dw_cls, self._dw_instance, src_img
-            )
-            if da3_depth is None:
-                aux_depth, self._depth_instance = self._run_cached_aux(
-                    self._depth_cls, self._depth_instance, src_img
-                )
-
-        pose_img = aux_pose if aux_pose is not None else generate_outline_image(src_img, size=512)
-        if da3_depth is not None:
-            depth_img = da3_depth
-        elif aux_depth is not None:
-            depth_img = aux_depth
-        else:
-            depth_img = _generate_cpu_depth_fallback(src_img, size=pose_img.size)
-
-        if aux_pose is not None and da3_depth is not None:
-            extractor = "comfyui_controlnet_aux+native_da3"
-        elif da3_depth is not None:
-            extractor = "native_da3"
-        elif aux_pose is not None or aux_depth is not None:
-            extractor = "comfyui_controlnet_aux"
-        else:
-            extractor = "dog_fallback"
+        pose_img = generate_outline_image(src_img, size=512)
+        depth_img = _generate_cpu_depth_fallback(src_img, size=pose_img.size)
+        extractor = "dog_fallback"
 
         _save_pil_png_atomic(pose_img, pose_dest)
         _save_pil_png_atomic(depth_img, depth_dest)
@@ -1241,29 +1089,6 @@ def missing_plates_for_fill(library_root: Path, *, limit: int = 0) -> list[Path]
     return found
 
 
-def _maybe_reexec_comfy_venv(argv: list[str] | None, *, allow_offline_router: bool) -> int | None:
-    """Delegate to ComfyUI-Art venv when available and needed for DA3 GPU extraction."""
-    if allow_offline_router or os.environ.get("CHROMATIC_DEPTH_VENV") == "1":
-        return None
-    comfy_root = _default_comfy_art_root()
-    venv_root = comfy_root / ".venv"
-    venv_py = venv_root / "Scripts" / "python.exe"
-    if not venv_py.is_file():
-        return None
-    if Path(sys.prefix).resolve() == venv_root.resolve():
-        if str(comfy_root) not in sys.path:
-            sys.path.insert(0, str(comfy_root))
-        return None
-    # Only re-exec when invoked directly via CLI with an active ComfyUI-Art venv present
-    env = os.environ.copy()
-    env["CHROMATIC_DEPTH_VENV"] = "1"
-    src_root = str(Path(__file__).resolve().parents[1])
-    existing_pp = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing_pp}" if existing_pp else src_root
-    cmd = [str(venv_py), "-m", "reference_studio", "act-depth", *(argv or [])]
-    return subprocess.call(cmd, env=env)
-
-
 def fill_act_depth_sidecars(
     library_root: Path | None = None,
     *,
@@ -1274,11 +1099,10 @@ def fill_act_depth_sidecars(
     preprocessor_fn: Callable[[Image.Image], Any] | None = None,
     on_progress: Callable[[int, str, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Fill sidecars on CPU unless native extraction is explicitly requested."""
+    """Fill sidecars on CPU. Native Comfy extraction must run outside this package."""
+    if enable_native:
+        raise RuntimeError(_COMFY_NATIVE_DISABLED)
     base = Path(library_root).resolve() if library_root is not None else default_ref_lib_root()
-    comfy_root = _default_comfy_art_root()
-    if enable_native and comfy_root.is_dir() and str(comfy_root) not in sys.path:
-        sys.path.insert(0, str(comfy_root))
 
     router_status = (
         {"holder": "custom_preprocessor", "allowed": True, "mode": "custom"}
@@ -1294,7 +1118,7 @@ def fill_act_depth_sidecars(
             preprocessor_fn=preprocessor_fn,
             status_url=status_url,
             allow_offline_router=allow_offline_router,
-            enable_native=enable_native and router_status.get("reachable", False),
+            enable_native=False,
         ),
         on_progress=on_progress,
     )
@@ -1524,7 +1348,10 @@ def cli_main(argv: list[str] | None = None) -> int:
     fill_p.add_argument(
         "--use-comfy-venv",
         action="store_true",
-        help="Re-exec inside ComfyUI-Art .venv when available for native DA3 extraction.",
+        help=(
+            "Rejected: in-process ComfyUI extraction is disabled. "
+            "Use the CPU fallback, or extract sidecars in an external ComfyUI process."
+        ),
     )
 
     args = parser.parse_args(argv)
@@ -1546,21 +1373,21 @@ def cli_main(argv: list[str] | None = None) -> int:
 
     if args.subcommand == "fill-sidecars":
         if args.use_comfy_venv:
-            rc = _maybe_reexec_comfy_venv(
-                argv, allow_offline_router=bool(args.allow_offline_router)
-            )
-            if rc is not None:
-                return rc
+            print(json.dumps({"error": _COMFY_NATIVE_DISABLED}), file=sys.stderr)
+            return 1
         try:
             report = fill_act_depth_sidecars(
                 args.root,
                 limit=args.limit,
                 status_url=args.router_url,
-                enable_native=args.use_comfy_venv,
+                enable_native=False,
                 allow_offline_router=bool(args.allow_offline_router),
             )
         except GpuTurnBlockedError as exc:
             print(json.dumps({"error": str(exc), "status": exc.status}), file=sys.stderr)
+            return 1
+        except RuntimeError as exc:
+            print(json.dumps({"error": str(exc)}), file=sys.stderr)
             return 1
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 1 if report["failed"] else 0

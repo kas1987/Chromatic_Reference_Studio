@@ -43,10 +43,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Preview eligible keepers using read-only SQLite without GPU work",
+        help="Preview eligible keepers using read-only SQLite without GPU work (default)",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Run live GPU extraction. Required unless --execute is passed.",
+    )
+    parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="Alias for --live.",
     )
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
+    live = bool(args.live or args.execute) and not args.dry_run
 
     report = mine_spatial_rigs(
         ref_media_root=args.ref_media_root,
@@ -61,7 +72,7 @@ def main(argv: list[str] | None = None) -> int:
         limit=args.limit,
         batch_size=args.batch_size,
         render_passes=not args.no_render_passes,
-        dry_run=args.dry_run,
+        dry_run=not live,
         extractor_python=args.extractor_python,
     )
 

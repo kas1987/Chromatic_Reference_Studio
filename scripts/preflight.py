@@ -42,7 +42,9 @@ _TEXT_SUFFIXES = frozenset(
     {".py", ".mjs", ".js", ".css", ".html", ".json", ".toml", ".yml", ".yaml", ".md"}
 )
 _CONFLICT_MARKER_RE = re.compile(r"^(?:<{7}\s|={7}$|>{7}\s)", re.MULTILINE)
-_BANNED_COMFY_IMPORTS = frozenset({"comfy", "comfy_api", "folder_paths", "nodes"})
+_BANNED_COMFY_IMPORTS = frozenset(
+    {"comfy", "comfy_api", "folder_paths", "nodes", "comfy_extras", "comfyui_controlnet_aux"}
+)
 _BANNED_COMFY_SYMBOLS = frozenset(
     {
         "NODE_CLASS_MAPPINGS",
@@ -163,6 +165,20 @@ def check_canonical_acts_contract(
     return []
 
 
+def _import_module_target(node: ast.Call) -> str | None:
+    """Return the constant module name from importlib.import_module(...) calls."""
+    func = node.func
+    is_import_module = (isinstance(func, ast.Attribute) and func.attr == "import_module") or (
+        isinstance(func, ast.Name) and func.id == "import_module"
+    )
+    if not is_import_module or not node.args:
+        return None
+    arg0 = node.args[0]
+    if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+        return arg0.value
+    return None
+
+
 def check_no_comfyui_pack_leak(root: Path) -> list[str]:
     """Ensure src/reference_studio/ stays standalone without ComfyUI runtime imports/nodes."""
     errors: list[str] = []
@@ -192,6 +208,14 @@ def check_no_comfyui_pack_leak(root: Path) -> list[str]:
                     errors.append(
                         f"{rel}:{node.lineno} banned ComfyUI import from {node.module!r}"
                     )
+            elif isinstance(node, ast.Call):
+                target = _import_module_target(node)
+                if target is not None:
+                    top = target.split(".", 1)[0]
+                    if top in _BANNED_COMFY_IMPORTS:
+                        errors.append(
+                            f"{rel}:{node.lineno} banned ComfyUI import_module({target!r})"
+                        )
             elif (
                 isinstance(node, ast.FunctionDef) and node.name in _BANNED_COMFY_SYMBOLS
             ):
