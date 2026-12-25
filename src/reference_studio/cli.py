@@ -54,6 +54,11 @@ _SUBCOMMANDS: dict[str, tuple[str, str, str]] = {
         "cli_main",
         "File Atlas profile stills from plate.json into catalog/acts plates.",
     ),
+    "identity-check": (
+        "reference_studio.identity_check",
+        "cli_main",
+        "Rank an unknown gallery against Atlas profiles on CPU.",
+    ),
 }
 
 
