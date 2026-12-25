@@ -18,8 +18,8 @@ from PIL import Image
 
 from .acts import CANONICAL_ACTS
 from .path_guard import (
-    PathTraversalError,
     normalize_relative_posix,
+    safe_output_path,
     validate_relative_path,
 )
 from .tagger_query import (
@@ -110,6 +110,9 @@ _MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("cast_scale", "TEXT"),
     ("fluid_sources", "TEXT"),
     ("fluid_amount", "TEXT"),
+    ("cast_tier", "TEXT"),
+    ("actions_json", "TEXT DEFAULT '[]'"),
+    ("pov", "INTEGER DEFAULT 0"),
 )
 
 _CANONICAL_ACTS = CANONICAL_ACTS
@@ -120,6 +123,85 @@ _INSERTION_SITES = frozenset({"vaginal", "anal"})
 _CAST_SCALES = frozenset({"couple", "small", "gang", "crowd"})
 _FLUID_SOURCES = frozenset({"single", "multi", "extreme"})
 _FLUID_AMOUNTS = frozenset({"normal", "excess"})
+_DEFAULT_CAST_TIERS = frozenset({"solo", "partner", "multi"})
+_DEFAULT_ACTION_TAGS = frozenset(
+    {
+        "masturbation",
+        "toy",
+        "handjob",
+        "footjob",
+        "blowjob",
+        "cunnilingus",
+        "rimming",
+        "vaginal",
+        "anal",
+        "fisting",
+        "dp",
+        "dap",
+        "dvp",
+        "tp",
+        "facial",
+        "creampie",
+        "swallow",
+        "squirt",
+    }
+)
+
+
+def _load_plate_facets_contract() -> tuple[frozenset[str], frozenset[str]]:
+    """Load cast tiers and action tags from contracts/plate_facets.json with fallback."""
+    contract_path = (
+        Path(__file__).resolve().parents[2] / "contracts" / "plate_facets.json"
+    )
+    try:
+        payload = json.loads(contract_path.read_text(encoding="utf-8"))
+        facets = payload.get("facets") or {}
+        cast_vals = (facets.get("cast") or {}).get("values")
+        action_vals = (facets.get("actions") or {}).get("values")
+        if (
+            isinstance(cast_vals, dict)
+            and set(cast_vals) == _DEFAULT_CAST_TIERS
+            and isinstance(action_vals, list)
+            and all(isinstance(a, str) for a in action_vals)
+            and set(action_vals) == _DEFAULT_ACTION_TAGS
+        ):
+            return frozenset(cast_vals), frozenset(action_vals)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return _DEFAULT_CAST_TIERS, _DEFAULT_ACTION_TAGS
+
+
+CAST_TIERS, ACTION_TAGS = _load_plate_facets_contract()
+
+
+def _clean_actions(raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        if raw.lstrip().startswith("["):
+            try:
+                raw = json.loads(raw)
+            except ValueError as exc:
+                raise ValueError("invalid actions JSON") from exc
+        else:
+            raw = raw.split(",") if raw.strip() else []
+    if not isinstance(raw, list) or not all(isinstance(a, str) for a in raw):
+        raise ValueError("actions must be a list of strings")
+    actions = list(dict.fromkeys(a.strip() for a in raw))
+    if any(a not in ACTION_TAGS for a in actions):
+        raise ValueError("invalid actions")
+    return actions
+
+
+def _clean_pov(raw: Any) -> bool:
+    if isinstance(raw, str):
+        raw = raw.strip().lower()
+    if not isinstance(raw, (str, int)):
+        raise ValueError("invalid pov")
+    if raw in (True, "1", "true"):
+        return True
+    if raw in (False, "0", "false"):
+        return False
+    raise ValueError("invalid pov")
+
 
 _AUDIT_COLUMNS: tuple[tuple[str, str], ...] = (
     ("plate_file", "TEXT NOT NULL DEFAULT ''"),
@@ -259,6 +341,22 @@ def _training_act(human: dict[str, Any] | None) -> str | None:
     )
 
 
+def _has_facet_label(human: dict[str, Any] | None) -> bool:
+    """True when a human row carries cast, actions, or pov without a locked Training Act."""
+    if not human:
+        return False
+    if not is_training_act_locked(human.get("review_status"), human.get("confidence_tier")):
+        return False
+    if human.get("quality_tier") == "reject_bad" or human.get("disposition"):
+        return False
+    if str(human.get("cast_tier") or "").strip():
+        return True
+    actions = human.get("actions")
+    if isinstance(actions, list) and actions:
+        return True
+    return bool(human.get("pov"))
+
+
 def _primary_act(mix: dict[str, int]) -> str | None:
     if not mix:
         return None
@@ -304,13 +402,13 @@ class ReferenceLibrary:
         self.db_path = (
             Path(db_path).resolve()
             if db_path is not None
-            else (self.ref_lib_root / "reference_library.db").resolve()
+            else safe_output_path(self.ref_lib_root, "reference_library.db")
         )
         self._legacy_imported = False
 
     @property
     def review_dir(self) -> Path:
-        return self.ref_lib_root / "prototypes" / "act_depth_review"
+        return safe_output_path(self.ref_lib_root, "prototypes/act_depth_review")
 
     @property
     def coverage_jsonl_path(self) -> Path:
@@ -568,6 +666,13 @@ class ReferenceLibrary:
         cast_scale = str(body.get("cast_scale") or "").strip() or None
         fluid_sources = str(body.get("fluid_sources") or "").strip() or None
         fluid_amount = str(body.get("fluid_amount") or "").strip() or None
+        cast_tier = self._clean_choice(body.get("cast_tier"), CAST_TIERS, "cast_tier")
+        actions = _clean_actions(body.get("actions", []))
+        pov = _clean_pov(body.get("pov", False))
+        if disposition:
+            cast_tier, actions, pov = None, [], False
+            act_group = fluid_presence = depth_level = insertion_site = None
+            cast_scale = fluid_sources = fluid_amount = None
         depth_verdict = str(body.get("depth_verdict") or "").strip() or None
         outline_verdict = str(body.get("outline_verdict") or "").strip() or None
         notes = str(body.get("notes") or "").strip() or None
@@ -604,9 +709,10 @@ class ReferenceLibrary:
                 fluid_presence, disposition, corrected_tags_json,
                 depth_verdict, outline_verdict,
                 insertion_site, cast_scale, fluid_sources, fluid_amount,
+                cast_tier, actions_json, pov,
                 written_by, source_evidence, confidence_tier, supersedes_id,
                 updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(plate_id) DO UPDATE SET
                 act_group = excluded.act_group,
                 depth_level = excluded.depth_level,
@@ -622,6 +728,9 @@ class ReferenceLibrary:
                 cast_scale = excluded.cast_scale,
                 fluid_sources = excluded.fluid_sources,
                 fluid_amount = excluded.fluid_amount,
+                cast_tier = excluded.cast_tier,
+                actions_json = excluded.actions_json,
+                pov = excluded.pov,
                 written_by = excluded.written_by,
                 source_evidence = excluded.source_evidence,
                 confidence_tier = excluded.confidence_tier,
@@ -647,6 +756,9 @@ class ReferenceLibrary:
                 cast_scale,
                 fluid_sources,
                 fluid_amount,
+                cast_tier,
+                json.dumps(actions, ensure_ascii=False),
+                pov,
                 written_by,
                 source_evidence,
                 confidence_tier,
@@ -671,6 +783,9 @@ class ReferenceLibrary:
             "cast_scale": cast_scale,
             "fluid_sources": fluid_sources,
             "fluid_amount": fluid_amount,
+            "cast_tier": cast_tier,
+            "actions": actions,
+            "pov": bool(pov),
             "corrected_tags": corrected_tags,
             "depth_verdict": depth_verdict,
             "outline_verdict": outline_verdict,
@@ -688,7 +803,6 @@ class ReferenceLibrary:
     def _import_legacy_once(self) -> None:
         if self._legacy_imported:
             return
-        self._legacy_imported = True
         self.import_legacy_corrections()
 
     def commit_reviews(self, corrections: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -744,6 +858,9 @@ class ReferenceLibrary:
         amount = self._clean_choice(
             body.get("fluid_amount"), _FLUID_AMOUNTS, "fluid_amount"
         )
+        cast_tier = self._clean_choice(body.get("cast_tier"), CAST_TIERS, "cast_tier")
+        actions = _clean_actions(body.get("actions", []))
+        pov = _clean_pov(body.get("pov", False))
         if disposition:
             act = None
             fluid = None
@@ -752,6 +869,9 @@ class ReferenceLibrary:
             scale = None
             sources = None
             amount = None
+            cast_tier = None
+            actions = []
+            pov = False
         elif act is None:
             if any(
                 value is not None
@@ -779,8 +899,10 @@ class ReferenceLibrary:
         raw_tags = body.get("corrected_tags") or []
         if isinstance(raw_tags, str):
             tags = [part.strip() for part in raw_tags.split(",") if part.strip()]
+        elif isinstance(raw_tags, list) and all(isinstance(part, str) for part in raw_tags):
+            tags = [part.strip() for part in raw_tags if part.strip()]
         else:
-            tags = [str(part).strip() for part in raw_tags if str(part).strip()]
+            raise ValueError("corrected_tags must be a list of strings")
         return {
             "record_id": record_id,
             "corrected_act_group": act,
@@ -791,12 +913,29 @@ class ReferenceLibrary:
             "cast_scale": scale,
             "fluid_sources": sources,
             "fluid_amount": amount,
+            "cast_tier": cast_tier,
+            "actions": actions,
+            "pov": pov,
             "corrected_tags": tags,
             "depth_verdict": str(body.get("depth_verdict") or "").strip() or None,
             "outline_verdict": str(body.get("outline_verdict") or "").strip() or None,
             "notes": str(body.get("notes") or "").strip() or None,
             "clear": _review_card_is_clear(
-                act, fluid, depth, disposition, site, scale, sources, amount
+                act,
+                fluid,
+                depth,
+                disposition,
+                site,
+                scale,
+                sources,
+                amount,
+                cast_tier,
+                actions or None,
+                pov or None,
+                tags or None,
+                str(body.get("notes") or "").strip() or None,
+                str(body.get("depth_verdict") or "").strip() or None,
+                str(body.get("outline_verdict") or "").strip() or None,
             ),
         }
 
@@ -910,6 +1049,10 @@ class ReferenceLibrary:
                 tags = json.loads(str(existing["corrected_tags_json"] or "[]"))
             except json.JSONDecodeError:
                 tags = []
+            try:
+                stored_actions = json.loads(str(existing["actions_json"] or "[]"))
+            except (json.JSONDecodeError, KeyError, IndexError):
+                stored_actions = []
             stored = {
                 "corrected_act_group": existing["act_group"] or None,
                 "insertion_depth": existing["depth_level"],
@@ -919,6 +1062,9 @@ class ReferenceLibrary:
                 "cast_scale": existing["cast_scale"] or None,
                 "fluid_sources": existing["fluid_sources"] or None,
                 "fluid_amount": existing["fluid_amount"] or None,
+                "cast_tier": existing["cast_tier"] or None,
+                "actions": stored_actions if isinstance(stored_actions, list) else [],
+                "pov": bool(existing["pov"] or 0),
                 "corrected_tags": tags if isinstance(tags, list) else [],
                 "depth_verdict": existing["depth_verdict"] or None,
                 "outline_verdict": existing["outline_verdict"] or None,
@@ -928,6 +1074,8 @@ class ReferenceLibrary:
             for key, stored_value in stored.items():
                 if key not in card.get("_keys", ()):
                     merged[key] = stored_value
+        if merged.get("disposition"):
+            merged.update(cast_tier=None, actions=[], pov=False)
         merged["clear"] = _review_card_is_clear(
             merged.get("corrected_act_group"),
             merged.get("fluid_presence"),
@@ -937,6 +1085,13 @@ class ReferenceLibrary:
             merged.get("cast_scale"),
             merged.get("fluid_sources"),
             merged.get("fluid_amount"),
+            merged.get("cast_tier"),
+            merged.get("actions") or None,
+            merged.get("pov") or None,
+            merged.get("corrected_tags") or None,
+            merged.get("notes") or None,
+            merged.get("depth_verdict") or None,
+            merged.get("outline_verdict") or None,
         )
         return merged
 
@@ -959,6 +1114,9 @@ class ReferenceLibrary:
             "cast_scale": card.get("cast_scale"),
             "fluid_sources": card.get("fluid_sources"),
             "fluid_amount": card.get("fluid_amount"),
+            "cast_tier": card.get("cast_tier"),
+            "actions": card.get("actions") or [],
+            "pov": bool(card.get("pov")),
             "corrected_tags": card.get("corrected_tags") or [],
             "depth_verdict": card.get("depth_verdict"),
             "outline_verdict": card.get("outline_verdict"),
@@ -968,7 +1126,7 @@ class ReferenceLibrary:
     def _append_review_audit(self, rows: list[dict[str, Any]]) -> None:
         if not rows:
             return
-        path = self.review_dir / "act_depth_corrections.jsonl"
+        path = safe_output_path(self.review_dir, "act_depth_corrections.jsonl")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
@@ -1009,8 +1167,18 @@ class ReferenceLibrary:
                     record_id=record_id,
                     plate_file=plate_file,
                 )
-                if existing is not None and str(existing["review_status"]) == "locked":
-                    continue
+                if existing is not None:
+                    if str(existing["review_status"]) == "locked":
+                        continue
+                    # The default JSONL doubles as an append-only audit. A restart
+                    # must never replay an old answer over newer tagger edits.
+                    if jsonl_path is None and (
+                        is_training_act_locked(
+                            existing["review_status"], existing["confidence_tier"]
+                        )
+                        or str(row.get("saved_at") or "") <= str(existing["updated_at"] or "")
+                    ):
+                        continue
                 try:
                     card = self._normalize_review_card(row, catalog)
                 except ValueError:
@@ -1289,17 +1457,24 @@ class ReferenceLibrary:
         """Load album stamps plus the Training Act mix counted from reviewed plates."""
         albums = _load_jsonl(self.review_dir / "act_depth_albums.jsonl")
         mix_by_shoot: dict[str, dict[str, int]] = {}
+        facet_only_by_shoot: dict[str, int] = {}
         for plate in self.load_review_plates():
             act = plate.get("training_act")
             shoot = str(plate.get("shoot_key") or "")
-            if not shoot or not act:
+            if not shoot:
                 continue
-            bucket = mix_by_shoot.setdefault(shoot, {})
-            bucket[str(act)] = bucket.get(str(act), 0) + 1
+            if act:
+                bucket = mix_by_shoot.setdefault(shoot, {})
+                bucket[str(act)] = bucket.get(str(act), 0) + 1
+            elif _has_facet_label(plate.get("human")):
+                facet_only_by_shoot[shoot] = facet_only_by_shoot.get(shoot, 0) + 1
         for album in albums:
-            mix = mix_by_shoot.get(str(album.get("shoot_key") or ""), {})
+            shoot_key = str(album.get("shoot_key") or "")
+            mix = mix_by_shoot.get(shoot_key, {})
+            facet_only = facet_only_by_shoot.get(shoot_key, 0)
             album["machine_primary_act_group"] = album.get("primary_act_group")
             album["corrected_act_mix"] = mix
+            album["facet_only_labeled_count"] = facet_only
             album["corrected_primary_act_group"] = _primary_act(mix)
         return albums
 
@@ -1350,6 +1525,12 @@ class ReferenceLibrary:
                     )
                 except json.JSONDecodeError:
                     corr_tags = []
+                try:
+                    plate_actions = json.loads(
+                        str(tag_row.get("actions_json") or "[]")
+                    )
+                except json.JSONDecodeError:
+                    plate_actions = []
                 human = {
                     "record_id": rid,
                     "corrected_act_group": tag_row.get("act_group") or None,
@@ -1360,6 +1541,9 @@ class ReferenceLibrary:
                     "cast_scale": tag_row.get("cast_scale") or None,
                     "fluid_sources": tag_row.get("fluid_sources") or None,
                     "fluid_amount": tag_row.get("fluid_amount") or None,
+                    "cast_tier": tag_row.get("cast_tier") or None,
+                    "actions": plate_actions if isinstance(plate_actions, list) else [],
+                    "pov": bool(tag_row.get("pov") or 0),
                     "corrected_tags": corr_tags if isinstance(corr_tags, list) else [],
                     "depth_verdict": tag_row.get("depth_verdict") or None,
                     "outline_verdict": tag_row.get("outline_verdict") or None,
@@ -1506,9 +1690,11 @@ class ReferenceLibrary:
             bucket = "".join(
                 c if c.isalnum() or c in ("_", "-") else "_" for c in raw_bucket
             )
-        ext = src_path.suffix.lower() or ".jpg"
+        ext = src_path.suffix.lower()
+        if ext not in {".jpg", ".jpeg", ".webp", ".png", ".bmp", ".tif", ".tiff"}:
+            raise ValueError("Unsupported plate file extension")
         rel_dest = f"user_reviewed/{bucket}/{stem}{ext}"
-        dest_path, _ = validate_relative_path(rel_dest, self.ref_lib_root)
+        dest_path = safe_output_path(self.ref_lib_root, rel_dest)
         dest_path.parent.mkdir(parents=True, exist_ok=True)
         if dest_path.exists():
             try:
@@ -1545,6 +1731,8 @@ class ReferenceLibrary:
         source_table = str(body.get("source_table") or "shoot_plates").strip()
         sha256 = str(body.get("sha256") or "").strip()
         plate_file = normalize_relative_posix(str(body.get("plate_file") or "").strip())
+        if plate_file:
+            safe_output_path(self.ref_lib_root, plate_file)
         if not plate_id or not plate_file:
             raise ValueError("Missing plate_id or plate_file")
 
@@ -1574,7 +1762,8 @@ class ReferenceLibrary:
         if review_status not in REVIEW_STATUSES:
             raise ValueError(f"Invalid review_status {review_status!r}")
 
-        act_group = str(body.get("act_group") or "").strip()
+        # act_group is the machine suggestion. Only an explicit human field can lock it.
+        act_group = ""
         notes = str(body.get("notes") or "").strip()
         raw_anns = body.get("annotations_json", [])
         anns_str = raw_anns if isinstance(raw_anns, str) else json.dumps(raw_anns)
@@ -1600,7 +1789,6 @@ class ReferenceLibrary:
         sec_str_payload = json.dumps(sorted(set(clean_sec)))
 
         stem = re.sub(r"[^A-Za-z0-9_-]+", "_", plate_id).strip("._-") or "plate"
-        masks_dir = (self.ref_lib_root / "maps" / "depth_tags").resolve()
         saved_masks: dict[str, str] = {}
 
         now_iso = datetime.now(UTC).isoformat()
@@ -1612,7 +1800,7 @@ class ReferenceLibrary:
                        avoid_mask_file, locked_export_file,
                        confirmed_secondary_acts_json, act_group,
                        fluid_presence, disposition, insertion_site, cast_scale,
-                       fluid_sources, fluid_amount
+                       fluid_sources, fluid_amount, cast_tier, actions_json, pov
                 FROM plate_depth_tags
                 WHERE plate_id = ?
                    OR (COALESCE(plate_file, '') != '' AND plate_file = ?)
@@ -1675,6 +1863,7 @@ class ReferenceLibrary:
             cast_scale = _opt_choice("cast_scale", _CAST_SCALES)
             fluid_sources = _opt_choice("fluid_sources", _FLUID_SOURCES)
             fluid_amount = _opt_choice("fluid_amount", _FLUID_AMOUNTS)
+            cast_tier = self._clean_choice(body.get("cast_tier"), CAST_TIERS, "cast_tier")
 
             def _resolve(val: str | None, col: str) -> str:
                 if val is not None:
@@ -1689,11 +1878,24 @@ class ReferenceLibrary:
             cast_scale_v = _resolve(cast_scale, "cast_scale")
             fluid_sources_v = _resolve(fluid_sources, "fluid_sources")
             fluid_amount_v = _resolve(fluid_amount, "fluid_amount")
+            cast_tier_v = _resolve(
+                (cast_tier or "") if "cast_tier" in body else None, "cast_tier"
+            )
+            if "actions" in body:
+                actions_str_v = json.dumps(_clean_actions(body["actions"]))
+            else:
+                actions_str_v = str(existing["actions_json"] or "[]") if existing else "[]"
+            if "pov" in body:
+                pov_v = int(_clean_pov(body["pov"]))
+            else:
+                pov_v = int(existing["pov"] or 0) if existing else 0
 
             if disposition_v:
                 act_group = ""
                 fluid_presence_v = insertion_site_v = cast_scale_v = ""
-                fluid_sources_v = fluid_amount_v = ""
+                fluid_sources_v = fluid_amount_v = cast_tier_v = ""
+                actions_str_v = "[]"
+                pov_v = 0
             elif act_group == "fluid_result" and fluid_presence_v != "subject":
                 raise ValueError("fluid_result requires fluid presence subject")
             elif fluid_presence_v == "subject" and act_group != "fluid_result":
@@ -1759,9 +1961,7 @@ class ReferenceLibrary:
                 png_bytes = prepared_masks[suffix]
                 if png_bytes is not None:
                     rel_mask = f"maps/depth_tags/{stem}_{suffix}.png"
-                    mask_target, _ = validate_relative_path(
-                        f"{stem}_{suffix}.png", masks_dir
-                    )
+                    mask_target = safe_output_path(self.ref_lib_root, rel_mask)
                     self._atomic_write_bytes(mask_target, png_bytes)
                     saved_masks[suffix] = rel_mask
                     final_masks[suffix] = rel_mask
@@ -1805,12 +2005,12 @@ class ReferenceLibrary:
                     fluid_mask_file, avoid_mask_file, review_status,
                     locked_export_file, confirmed_secondary_acts_json,
                     fluid_presence, disposition, insertion_site, cast_scale,
-                    fluid_sources, fluid_amount,
+                    fluid_sources, fluid_amount, cast_tier, actions_json, pov,
                     written_by, source_evidence, confidence_tier, supersedes_id,
                     updated_at
                 ) VALUES (
                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                 )
                 ON CONFLICT(plate_id) DO UPDATE SET
                     source_table = excluded.source_table,
@@ -1836,6 +2036,9 @@ class ReferenceLibrary:
                     cast_scale = excluded.cast_scale,
                     fluid_sources = excluded.fluid_sources,
                     fluid_amount = excluded.fluid_amount,
+                    cast_tier = excluded.cast_tier,
+                    actions_json = excluded.actions_json,
+                    pov = excluded.pov,
                     written_by = excluded.written_by,
                     source_evidence = excluded.source_evidence,
                     confidence_tier = excluded.confidence_tier,
@@ -1867,6 +2070,9 @@ class ReferenceLibrary:
                     cast_scale_v,
                     fluid_sources_v,
                     fluid_amount_v,
+                    cast_tier_v,
+                    actions_str_v,
+                    pov_v,
                     "human_tagger",
                     plate_id,
                     confidence_tier,
@@ -1875,15 +2081,25 @@ class ReferenceLibrary:
                 ),
             )
             conn.commit()
-            user_rev_root = (self.ref_lib_root / "user_reviewed").resolve()
             for rel in stale_files:
                 try:
-                    stale_p, _ = validate_relative_path(rel, self.ref_lib_root)
-                    if rel.startswith("user_reviewed/"):
-                        if user_rev_root not in stale_p.resolve().parents:
+                    # A persisted relative path cannot authorize arbitrary deletion.
+                    candidate = safe_output_path(self.ref_lib_root, rel)
+                    parts = candidate.relative_to(self.ref_lib_root.resolve()).parts
+                    if len(parts) != 3:
+                        continue
+                    if parts[:2] == ("maps", "depth_tags"):
+                        if parts[-1] not in {f"{stem}_{suffix}.png" for _, suffix, _ in mask_specs}:
                             continue
-                    stale_p.unlink(missing_ok=True)
-                except (PathTraversalError, OSError):
+                    elif parts[0] == "user_reviewed":
+                        if candidate.stem != stem or candidate.suffix.lower() not in {
+                            ".jpg", ".jpeg", ".webp", ".png", ".bmp", ".tif", ".tiff"
+                        }:
+                            continue
+                    else:
+                        continue
+                    candidate.unlink(missing_ok=True)
+                except (ValueError, OSError):
                     pass
         finally:
             conn.close()

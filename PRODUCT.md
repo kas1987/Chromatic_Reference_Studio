@@ -21,8 +21,8 @@ The **exclusive read/write authority for `reference_library.db` and `canonical_a
 
 ## Operating Context
 
-- **Server surface:** Unified aiohttp loopback service on `127.0.0.1:8199` (`src/reference_studio/server.py`) serving Depth Tagger (`/`), Act-Depth Review (`/act-depth`), and coverage/audit APIs across `src/reference_studio/web/`.
-- **Reference Library root:** Dedicated non-Git data root `D:\.116_Ref_Media` (`REFERENCE_LIBRARY_ROOT`, `ADR-0003`) holding `reference_library.db`, `index.json`, and curated reference plates/maps — decoupled from `D:\.000_AI_Studio_Lib`.
+- **Server surface:** Unified aiohttp loopback service on `127.0.0.1:8199` (`src/reference_studio/server.py`) serving Depth Tagger (`/`), Act-Depth Review APIs (`/api/act-depth/*`, with legacy review links redirected to the tagger), and coverage/audit APIs across `src/reference_studio/web/`.
+- **Reference Library root:** Dedicated non-Git data root `D:\.116_Ref_Media` (`REFERENCE_LIBRARY_ROOT`, `ADR-0003`) holding `reference_library.db`, `index.json`, and curated reference plates/maps — decoupled from `D:\.122_Studio_Lib`.
 - **Shared contracts:** `CANONICAL_ACTS` (7 frame-visible acts: `body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`) and `reference_library.db` (`plate_depth_tags`, `plate_metadata_audit`, `archived_plates_log`).
 - **Verification workflow:** `scripts/preflight.py`, `ruff`, `pytest` (`test_preflight.py`, `test_canonical_acts_parity.py`, `test_reference_library_module.py`, `test_depth_tagger.py`), and `.githooks/` Stage-3 pre-commit/pre-push gates.
 

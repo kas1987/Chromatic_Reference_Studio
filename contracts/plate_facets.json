@@ -1,0 +1,215 @@
+{
+  "schema_version": "1.0.0",
+  "status": "active",
+  "authoring_root": "D:\\.115_Chromatic_Reference_Studio\\contracts\\plate_facets.json",
+  "runtime_targets": [
+    "D:\\.116_Ref_Media\\plate_facets.json"
+  ],
+  "philosophy": "Pure independent facets with zero forced single-bucket Act Groups. Empty actions[] means pose/non-sexual.",
+  "facets": {
+    "cast": {
+      "db_column": "plate_depth_tags.cast_tier",
+      "cardinality": "single",
+      "values": {
+        "solo": "1 person visible in frame (alone or with toys).",
+        "partner": "2 people involved, including 1 person + off-camera POV limb or penis.",
+        "multi": "3 or more people visible or participating in frame."
+      }
+    },
+    "actions": {
+      "db_column": "plate_depth_tags.actions_json",
+      "cardinality": "multi",
+      "empty_meaning": "No sexual action (clothed or nude pose / portrait / body study).",
+      "values": [
+        "masturbation",
+        "toy",
+        "handjob",
+        "footjob",
+        "blowjob",
+        "cunnilingus",
+        "rimming",
+        "vaginal",
+        "anal",
+        "fisting",
+        "dp",
+        "dap",
+        "dvp",
+        "tp",
+        "facial",
+        "creampie",
+        "swallow",
+        "squirt"
+      ]
+    },
+    "anatomy_fluid": {
+      "cardinality": "optional",
+      "fields": {
+        "insertion_site": "plate_depth_tags.insertion_site",
+        "depth_level": "plate_depth_tags.depth_level (1-5)",
+        "fluid_presence": "plate_depth_tags.fluid_presence",
+        "fluid_sources": "plate_depth_tags.fluid_sources (single|multi|extreme)",
+        "fluid_amount": "plate_depth_tags.fluid_amount (normal|excess)"
+      }
+    },
+    "camera_pose": {
+      "cardinality": "optional",
+      "fields": {
+        "pov": "plate_depth_tags.pov (0|1 boolean)",
+        "camera_angle": "plate_depth_tags.camera_angle",
+        "pose": [
+          "standing",
+          "sitting",
+          "lying_down",
+          "kneeling",
+          "squatting",
+          "all_fours",
+          "bent_over",
+          "reclining",
+          "straddling",
+          "arched_back"
+        ],
+        "framing": [
+          "full_body",
+          "upper_body",
+          "portrait",
+          "close_up",
+          "wide_shot",
+          "over_shoulder",
+          "low_angle",
+          "high_angle",
+          "pov"
+        ],
+        "expression": [
+          "smiling",
+          "laughing",
+          "serious",
+          "sultry",
+          "playful",
+          "relaxed",
+          "confident",
+          "shy",
+          "surprised",
+          "intense",
+          "neutral",
+          "pleasure",
+          "eyes_closed",
+          "looking_away"
+        ]
+      }
+    },
+    "scene_style": {
+      "cardinality": "optional",
+      "fields": {
+        "setting": [
+          "bedroom",
+          "bathroom",
+          "living_room",
+          "kitchen",
+          "studio",
+          "outdoor",
+          "hotel",
+          "poolside",
+          "office",
+          "car"
+        ],
+        "lighting": [
+          "natural_light",
+          "window_light",
+          "studio_lighting",
+          "golden_hour",
+          "backlit",
+          "neon",
+          "low_key",
+          "high_key",
+          "warm_indoor"
+        ],
+        "styling": [
+          "lingerie",
+          "bikini",
+          "sheer",
+          "lace",
+          "nude",
+          "casual",
+          "dress",
+          "stockings",
+          "heels",
+          "athletic",
+          "robe",
+          "leather"
+        ],
+        "stress": [
+          "hands_grip",
+          "limb_overlap",
+          "multi_body_depth",
+          "foreshortening",
+          "reflections"
+        ]
+      }
+    }
+  },
+  "legacy_visual_act_migration": {
+    "clothed": [],
+    "nude_posed": [],
+    "solo_masturbation": ["masturbation"],
+    "oral_penetration_penis": ["blowjob"],
+    "cunnilingus": ["cunnilingus"],
+    "ass_to_mouth_contact": ["blowjob", "anal"],
+    "hand_stimulation": ["handjob"],
+    "foot_stimulation": ["footjob"],
+    "vaginal_penetration": ["vaginal"],
+    "anal_penetration": ["anal"],
+    "vaginal_toy_penetration": ["vaginal", "toy"],
+    "anal_toy_penetration": ["anal", "toy"],
+    "fisting": ["fisting"],
+    "double_penetration_mixed": ["dp"],
+    "double_anal_penetration": ["dap"],
+    "double_vaginal_penetration": ["dvp"],
+    "triple_penetration": ["tp"],
+    "triple_anal_penetration": ["tp", "dap"],
+    "triple_vaginal_penetration": ["tp", "dvp"],
+    "ejaculation_on_face": ["facial"],
+    "visible_internal_ejaculation": ["creampie"],
+    "oral_ingestion_semen": ["swallow"],
+    "semen_exchange_oral": ["swallow"],
+    "squirting": ["squirt"]
+  },
+  "surfaces": {
+    "ref_media": {
+      "root": "D:\\.116_Ref_Media",
+      "role": "Canonical non-Git storage for plates, masks, reference_library.db, and synced plate_facets.json."
+    },
+    "reference_studio": {
+      "root": "D:\\.115_Chromatic_Reference_Studio",
+      "role": "Exclusive R/W owner of reference_library.db, contracts/plate_facets.json, and :8199 curation UI."
+    },
+    "atlas": {
+      "root": "D:\\.101_Persona_Metadata_Atlas\\.01_Active_Atlas_Profiles",
+      "role": "Read-only upstream performer identity (atlas_slug, CHARACTER_PROFILE). Unlinked performers retain atlas_slug=null and source_profile.",
+      "known_slugs": [
+        "eliza_ibarra",
+        "georgia_metart",
+        "gloria_sol",
+        "jeff_milton",
+        "kayden_kross",
+        "kira_queen",
+        "marry_queen",
+        "melissa_moore",
+        "michaela_isizzu",
+        "mila_azul",
+        "monika_dee",
+        "nikki_brooks",
+        "peta_jensen",
+        "whitney_westgate"
+      ],
+      "performer_aliases": {}
+    },
+    "krea_captions": {
+      "fields": ["krea_sentence", "prompt_fragment"],
+      "role": "Human-locked natural-language caption exports aligned to Plate Facets."
+    },
+    "chromatic_nodes": {
+      "root": "D:\\.110_Chromatic_Nodes",
+      "role": "Read-only (?mode=ro) downstream consumer (TaxonomyCatalog). Follow-up migration from legacy canonical_acts.json to plate_facets.json."
+    }
+  }
+}

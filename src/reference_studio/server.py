@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import inspect
+import math
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,9 @@ from aiohttp import web
 from .acts import CANONICAL_ACTS
 from .library import (
     ACT_SITES,
+    ACTION_TAGS,
     CAMERA_ANGLES,
+    CAST_TIERS,
     QUALITY_TIERS,
     DepthTaggerFacets,
     PlatePage,
@@ -25,9 +28,11 @@ from .library import (
 from .path_guard import (
     PathTraversalError,
     is_loopback_remote,
+    safe_output_path,
     validate_relative_path,
 )
 from .route_helpers import ALLOWED_IMAGE_EXTENSIONS, error_response_for, parse_json_object
+from .spatial_vault import DEFAULT_VAULT_SUBDIR, SpatialVaultDB
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
@@ -164,6 +169,14 @@ def _build_ui_html() -> str:
         f'<button type="button" class="chip" data-fluid-amount="{v}" title="{v}">{v}</button>'
         for v in ("normal", "excess")
     )
+
+    def facet_chips(field: str, options: frozenset[str]) -> str:
+        return "\n".join(
+            f'<button type="button" class="chip" data-facet="{field}" '
+            f'data-value="{tag}">{tag}</button>'
+            for tag in sorted(options)
+        )
+
     return (
         html.replace("__DEPTH_BUTTONS__", depth_buttons)
         .replace("__SITE_BUTTONS__", site_buttons)
@@ -175,6 +188,8 @@ def _build_ui_html() -> str:
         .replace("__DISPOSITION_BUTTONS__", disposition_buttons)
         .replace("__INSERTION_SITE_BUTTONS__", insertion_site_buttons)
         .replace("__CAST_BUTTONS__", cast_buttons)
+        .replace("__CAST_TIERS__", facet_chips("cast_tier", CAST_TIERS))
+        .replace("__ACTION_TAGS__", facet_chips("actions", ACTION_TAGS))
         .replace("__FLUID_SOURCE_BUTTONS__", fluid_source_buttons)
         .replace("__FLUID_AMOUNT_BUTTONS__", fluid_amount_buttons)
     )
@@ -351,6 +366,138 @@ def create_app(
         del request
         records = await asyncio.to_thread(lib.export_reviews_jsonl)
         return web.json_response({"count": len(records), "records": records}, status=200)
+
+    spatial_vault_root = safe_output_path(resolved_ref, DEFAULT_VAULT_SUBDIR)
+    spatial_db = SpatialVaultDB(spatial_vault_root)
+
+    def _spatial_media_url(rel_path: str | None) -> str:
+        clean = str(rel_path or "").strip().replace("\\", "/")
+        return f"/api/spatial/media?file={quote(clean)}" if clean else ""
+
+    def _parse_opt_float(raw: str | None, name: str) -> float | None:
+        text = str(raw or "").strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+            if not math.isfinite(value) or ("focal" in name and value <= 0):
+                raise ValueError
+            return value
+        except ValueError as exc:
+            raise ValueError(f"Invalid float for '{name}': {text!r}") from exc
+
+    @routes.get("/api/spatial/summary")
+    async def get_spatial_summary(request: web.Request) -> web.Response:
+        del request
+        if not spatial_db.db_path.is_file():
+            return web.json_response(
+                {
+                    "available": False,
+                    "db_path": str(spatial_db.db_path),
+                    "facets": {
+                        "quadrants": [],
+                        "interaction_buckets": [],
+                        "pose_tags": [],
+                        "presets": [],
+                    },
+                },
+                status=200,
+            )
+        summary = await asyncio.to_thread(spatial_db.summary)
+        facets = await asyncio.to_thread(spatial_db.available_facets)
+        return web.json_response({"available": True, **summary, "facets": facets}, status=200)
+
+    @routes.get("/api/spatial/passes")
+    async def get_spatial_passes(request: web.Request) -> web.Response:
+        if not spatial_db.db_path.is_file():
+            return web.json_response({"available": False, "count": 0, "passes": []}, status=200)
+        q = request.query
+        try:
+            max_focal = _parse_opt_float(q.get("max_focal_mm"), "max_focal_mm")
+            max_pitch = _parse_opt_float(q.get("max_pitch_deg"), "max_pitch_deg")
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        verified_raw = str(q.get("verified_only", "1")).strip().lower()
+        verified_only = verified_raw not in ("0", "false", "no")
+        rows = await asyncio.to_thread(
+            spatial_db.query_passes,
+            quadrant_fit=(q.get("quadrant_fit") or "").strip() or None,
+            interaction_bucket=(q.get("interaction_bucket") or "").strip() or None,
+            pose_tag=(q.get("pose_tag") or "").strip() or None,
+            preset_id=(q.get("preset_id") or "").strip() or None,
+            max_focal_mm=max_focal,
+            max_pitch_deg=max_pitch,
+            verified_only=verified_only,
+        )
+        for item in rows:
+            item["depth_url"] = _spatial_media_url(item.get("depth_16bit_rel_path"))
+            item["normal_url"] = _spatial_media_url(item.get("normal_map_rel_path"))
+        return web.json_response(
+            {"available": True, "count": len(rows), "passes": rows}, status=200
+        )
+
+    @routes.get("/api/spatial/resolve")
+    async def resolve_spatial_pass(request: web.Request) -> web.Response:
+        if not spatial_db.db_path.is_file():
+            return web.json_response(
+                {"available": False, "matched": False, "pass": None}, status=200
+            )
+        q = request.query
+        try:
+            focal = _parse_opt_float(q.get("focal_mm"), "focal_mm")
+            pitch = _parse_opt_float(
+                q.get("camera_pitch_deg") or q.get("pitch_deg"), "pitch_deg"
+            )
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        hit = await asyncio.to_thread(
+            spatial_db.resolve_best_pass,
+            quadrant_fit=(q.get("quadrant_fit") or "").strip() or None,
+            interaction_bucket=(q.get("interaction_bucket") or "").strip() or None,
+            pose_tag=(q.get("pose_tag") or "").strip() or None,
+            preset_id=(q.get("preset_id") or "").strip() or None,
+            focal_mm=focal,
+            camera_pitch_deg=pitch,
+        )
+        if hit is not None:
+            hit["depth_url"] = _spatial_media_url(hit.get("depth_16bit_rel_path"))
+            hit["normal_url"] = _spatial_media_url(hit.get("normal_map_rel_path"))
+        return web.json_response(
+            {"available": True, "matched": hit is not None, "pass": hit}, status=200
+        )
+
+    @routes.get("/api/spatial/media")
+    async def get_spatial_media(request: web.Request) -> web.Response:
+        rel = str(request.query.get("file") or "").strip()
+        if not rel:
+            return web.json_response({"error": "Missing 'file' query parameter"}, status=400)
+        try:
+            target = safe_output_path(spatial_vault_root, rel)
+            if target.relative_to(spatial_vault_root).parts[:2] not in {
+                ("maps", "depth"), ("maps", "normal"), ("maps", "pose")
+            }:
+                raise PathTraversalError("Spatial media must be a rendered map")
+        except (PathTraversalError, ValueError) as exc:
+            return error_response_for(exc)
+        if target.suffix.lower() not in ALLOWED_IMAGE_EXTENSIONS:
+            return web.json_response({"error": "Unsupported image extension"}, status=403)
+        if not target.is_file():
+            return web.json_response({"error": "Spatial media file not found"}, status=404)
+        return web.FileResponse(target)
+
+    @routes.get("/api/spatial/sequences")
+    async def get_spatial_sequences(request: web.Request) -> web.Response:
+        if not spatial_db.db_path.is_file():
+            return web.json_response({"available": False, "count": 0, "sequences": []}, status=200)
+        q = request.query
+        seqs = await asyncio.to_thread(
+            spatial_db.query_sequences_4d,
+            seq_id=(q.get("seq_id") or "").strip() or None,
+            motion_phase=(q.get("motion_phase") or "").strip() or None,
+        )
+        return web.json_response(
+            {"available": True, "count": len(seqs), "sequences": seqs}, status=200
+        )
 
     filtered_routes = [
         route

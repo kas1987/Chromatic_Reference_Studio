@@ -204,6 +204,10 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
                 "sha256": plates[0]["sha256"],
                 "plate_file": plates[0]["plate_file"],
                 "act_group": "one_site_penetration",
+                "human_act": "one_site_penetration",
+                "cast_tier": "partner",
+                "pov": True,
+                "actions": ["toy", "toy"],
                 "act_site": "vaginal_single",
                 "depth_level": 3,
                 "camera_angle": "doggy_rear",
@@ -238,6 +242,11 @@ async def test_depth_tagger_four_masks_studio_ok_review_and_lock_in(tmp_path: Pa
             "/api/plates?act_group=one_site_penetration&status_filter=untagged&hide_bursts=1"
         )
         assert (await (await client.get(untagged_url)).json())["count"] == 0
+
+        queue = await (await client.get("/api/plates?status_filter=review_queue")).json()
+        assert queue["plates"][0]["cast_tier"] == "partner"
+        assert queue["plates"][0]["actions"] == ["toy"]
+        assert queue["plates"][0]["pov"] is True
 
         # Lock-In hardlinks into user_reviewed/<bucket>/ and keeps the source plate.
         source_plate = plates[0]["plate_file"]

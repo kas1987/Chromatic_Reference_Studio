@@ -62,7 +62,7 @@ async def test_tagger_boot_and_chrome_are_served(tmp_path: Path) -> None:
         bound = _between(html, "function boundHumanAct", "function ")
         assert bound.index("stored_act") < bound.index("human_act")
         assert bound.index("human_act") < bound.index("training_act")
-        assert "review_status" in bound
+        assert "cur.act_group" not in bound
         assert "human_act: boundHumanAct(cur)" in html
         assert "state.tag.human_act || cur.act_group" not in html
 
@@ -86,7 +86,10 @@ async def test_tagger_boot_and_chrome_are_served(tmp_path: Path) -> None:
         assert save.index("dropIllegalStrokes") < save.index('fetch("/api/tag"')
         stroke_fn = _between(html, "function dropIllegalStrokes", "function ")
         assert "channelLegal(st.channel)" in stroke_fn
-        assert "act_group: state.tag.human_act," in save
+        assert "act_group:" not in save
+        assert "actions: [...state.tag.actions]" in save
+        assert "cast_tier: state.tag.cast_tier" in save
+        assert "pov: state.tag.pov" in save
         assert "human_act: state.tag.human_act," in save
 
         coverage = await client.get("/coverage")

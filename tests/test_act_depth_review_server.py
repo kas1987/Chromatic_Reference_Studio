@@ -297,6 +297,10 @@ async def test_unified_server_mounts_act_depth_and_depth_tagger_cleanly(tmp_path
         assert 'aria-label="Tagger home"' in tagger_html
         assert "Human Act" in tagger_html
         assert "Cast scale" in tagger_html
+        assert 'data-facet="cast_tier" data-value="partner"' in tagger_html
+        assert 'data-facet="actions" data-value="fisting"' in tagger_html
+        assert 'data-facet="pov"' in tagger_html
+        assert 'return String(cur.act_group || "");' not in tagger_html
         assert "Fluid amount" in tagger_html
 
         act_resp = await client.get("/act-depth", allow_redirects=False)

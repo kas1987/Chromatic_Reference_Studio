@@ -91,6 +91,7 @@ def test_commit_depth_tag_lock_preserves_source_and_writes_user_reviewed(tmp_pat
             "act_group": "one_site_penetration",
             "act_site": "vaginal_single",
             "depth_level": 4,
+            "human_act": "one_site_penetration",
             "quality_tier": "gold_reference",
             "review_status": "locked",
         }

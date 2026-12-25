@@ -24,8 +24,20 @@ _Avoid_: raw scrape, unindexed still
 Source-site metadata for an ingested shoot (external URL, title, categories, site tags, channel, and named performers) stored to explain what the shoot is externally without overwriting any **Plate** act.
 _Avoid_: Training Act, blanket shoot act
 
-**Canonical Act**:
-One of the seven studio-wide act categories (`body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`) synchronized across repos via `canonical_acts.json` (`ADR-0002`).
+**Plate Facets**:
+The five independent, orthogonal dimensions (`cast`, `actions`, `anatomy_fluid`, `camera_pose`, `scene_style`) defined in `contracts/plate_facets.json` (`ADR-0006`) that replace forced single-bucket Act Groups.
+_Avoid_: act_group, single bucket, flat taxonomy
+
+**Cast Tier**:
+The frame-level participant count (`solo`, `partner`, `multi`), where `partner` includes two-person scenes with an off-camera POV limb or penis (`pov` tracked separately under `camera_pose`).
+_Avoid_: cast_scale, legacy solo act
+
+**Action Tag**:
+A plain-English multi-select tag in `actions` (`masturbation`, `toy`, `handjob`, `footjob`, `blowjob`, `cunnilingus`, `rimming`, `vaginal`, `anal`, `fisting`, `dp`, `dap`, `dvp`, `tp`, `facial`, `creampie`, `swallow`, `squirt`). An empty list (`[]`) means pose / non-sexual framing.
+_Avoid_: academic slug, forced single act_group
+
+**Canonical Act** *(Legacy / Migrating)*:
+One of the seven legacy studio-wide act categories (`body_only`, `solo`, `oral`, `hands_and_feet`, `one_site_penetration`, `multi_insertion`, `fluid_result`) retained temporarily in `canonical_acts.json` (`ADR-0002`) only until `Chromatic_Nodes` migrates to **Plate Facets** (`ADR-0006`).
 _Avoid_: tag, career flag, loose bucket
 
 **Machine Act**:
@@ -61,7 +73,7 @@ A structured human annotation in `plate_depth_tags` recording anatomical site, i
 _Avoid_: label, score, caption
 
 **Act-Depth Review**:
-The visual review workflow (`/act-depth` on `:8199`) for auditing a shoot's plates, sidecars, and depth tags before locking them into the Reference Library.
+The visual review workflow (Depth Tagger on `:8199` and `/api/act-depth/*`) for auditing a shoot's plates, sidecars, and depth tags before locking them into the Reference Library.
 _Avoid_: gallery check, QA sheet
 
 **Gated Hook Ladder**:

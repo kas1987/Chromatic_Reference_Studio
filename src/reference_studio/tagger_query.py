@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from .acts import CANONICAL_ACTS
@@ -28,6 +29,8 @@ _DEPTH_TAG_PRESENT_SQL = (
     "OR COALESCE(t.act_site, '') != '' "
     "OR COALESCE(t.camera_angle, '') != '' "
     "OR COALESCE(t.quality_tier, '') != '' "
+    "OR COALESCE(t.cast_tier, '') != '' OR COALESCE(t.pov, 0) = 1 "
+    "OR COALESCE(t.actions_json, '[]') NOT IN ('', '[]') "
     "OR COALESCE(t.notes, '') != '' "
     "OR COALESCE(t.fluid_presence, '') != '' "
     "OR COALESCE(t.disposition, '') != '')"
@@ -167,6 +170,9 @@ class TaggerPlate:
     cast_scale: str = ""
     fluid_sources: str = ""
     fluid_amount: str = ""
+    cast_tier: str = ""
+    actions: list[str] = field(default_factory=list)
+    pov: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -366,6 +372,14 @@ def _validated_page(query: PlatePage) -> PlatePage:
     )
 
 
+def _read_actions(raw: str | None) -> list[str]:
+    try:
+        actions = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return actions if isinstance(actions, list) and all(isinstance(a, str) for a in actions) else []
+
+
 def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlatePage:
     """One Depth Tagger page. count is the page length."""
     page = _validated_page(query)
@@ -461,7 +475,7 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                    t.insertion_site,
                    t.cast_scale,
                    t.fluid_sources,
-                   t.fluid_amount,
+                   t.fluid_amount, t.cast_tier, t.actions_json, t.pov,
                    t.notes,
                    t.annotations_json,
                    t.review_status,
@@ -509,7 +523,7 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
                COALESCE(t.review_status, '') AS review_status,
                COALESCE(t.confidence_tier, '') AS confidence_tier,
                CASE WHEN {_LOCKED_TRAINING_SQL} THEN t.act_group ELSE NULL END AS training_act,
-               t.act_group AS human_act,
+               t.act_group AS human_act, t.cast_tier, t.actions_json, t.pov,
                COALESCE(t.locked_export_file, '') AS locked_export_file,
                COALESCE(t.confirmed_secondary_acts_json, '[]')
                    AS confirmed_secondary_acts_json,
@@ -568,6 +582,9 @@ def load_tagger_plates(conn: sqlite3.Connection, query: PlatePage) -> TaggerPlat
             disposition=str(row["disposition"] or ""),
             insertion_site=str(row["insertion_site"] or ""),
             cast_scale=str(row["cast_scale"] or ""),
+            cast_tier=str(row["cast_tier"] or ""),
+            actions=_read_actions(row["actions_json"]),
+            pov=bool(row["pov"]),
             fluid_sources=str(row["fluid_sources"] or ""),
             fluid_amount=str(row["fluid_amount"] or ""),
         )
